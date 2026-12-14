@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { parseContentPage, parseTaxonomyTerms } from '../src/lib/content/validate.ts';
 import { normalizeContentItem } from '../src/lib/content/normalize.ts';
-import { projectRecipe, projectSearchRecipe } from '../src/lib/server/recipe-projection.ts';
+import { projectRecipe, projectSearchRecipe } from '../src/lib/content/recipe-projection.ts';
 function item(overrides = {}) {
   return {
     post_id: 1084,

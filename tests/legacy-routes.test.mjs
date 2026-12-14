@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { getLegacyRouteRedirect, getLegacyRouteEntries } from '../src/lib/server/legacy-routes.ts';
+import { getLegacyRouteRedirect, getLegacyRouteEntries } from '../src/lib/legacy-routes.ts';
 
 test('legacy utility routes and known renamed content paths redirect explicitly', () => {
   const utilityAliases = ['recipe-search', 'recipe-search-results', 'recipe-category', 'recipe-box'];

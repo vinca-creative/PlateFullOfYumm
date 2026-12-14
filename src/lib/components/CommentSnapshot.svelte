@@ -1,18 +1,21 @@
 <script lang="ts">
   import type { PublicComment } from '#lib/content/types.ts';
 
-  let { comments = [], count = 0 }: {
+  let { comments = [], count = 0, state = 'ready' }: {
     comments?: PublicComment[];
     count?: number;
+    state?: 'ready' | 'unavailable';
   } = $props();
-  const snapshotLabel = 'Approved comments from the published snapshot.';
+  const snapshotLabel = 'Approved comments loaded from WordPress.';
 </script>
 
 <section class="discussion" id="comments" aria-labelledby="comments-title">
   <p class="eyebrow">Conversation</p>
   <h2 id="comments-title">Reader notes{#if count} <span>({count})</span>{/if}</h2>
   <p class="snapshot-label">{snapshotLabel}</p>
-  {#if comments.length}
+  {#if state === 'unavailable'}
+    <p class="empty" role="alert">Comments are unavailable right now. The article is still available. <button type="button" onclick={() => location.reload()}>Retry comments</button></p>
+  {:else if comments.length}
     <ol>
       {#each comments as comment (comment.id)}
         <li id="comment-{comment.id}" class:reply={comment.parent !== 0}>
@@ -25,7 +28,7 @@
       {/each}
     </ol>
   {:else}
-    <p class="empty">There are no approved comments in the published snapshot.</p>
+    <p class="empty">There are no approved comments on this post.</p>
   {/if}
 </section>
 

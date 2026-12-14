@@ -7,97 +7,116 @@ Provide a complete, trustworthy public-content snapshot from WordPress while pre
 ## Requirements
 
 ### Requirement: Public-only content boundary
-The export SHALL include only published, public, password-unprotected posts and their public dependencies. It SHALL exclude drafts, scheduled, private, trashed, deleted, and password-protected posts, including their text, metadata, cards, and exclusively associated assets, from generated public artifacts.
+The browser SHALL retrieve only published, public, password-unprotected WordPress records and their public dependencies. Nonpublic content and private fields SHALL NOT be rendered or retained in browser-visible projections.
 
 #### Scenario: Eligible published content
-- **WHEN** a public, unprotected post is published
-- **THEN** the export includes its stable WordPress identifier, public permalink, editorial content, taxonomy, publication dates, and referenced public dependencies
+- **WHEN** a reader requests a public recipe, article, page, or archive
+- **THEN** the frontend resolves its stable WordPress identity, public path, editorial content, taxonomy, dates, and public dependencies from REST
 
 #### Scenario: Nonpublic content exclusion
-- **WHEN** a post is nonpublic or changes from published to draft, private, trashed, deleted, or password-protected
-- **THEN** the next successful snapshot excludes its content and exclusively associated assets rather than exposing a preview or hidden public payload
+- **WHEN** a record is draft, scheduled, private, trashed, deleted, password-protected, or otherwise unavailable publicly
+- **THEN** its content, metadata, cards, and exclusively associated private data are not exposed by the frontend
 
-### Requirement: Complete revision-consistent snapshots
-The export SHALL identify a content revision covering public posts, cards, media references, taxonomy, metadata, and visible comments. A snapshot SHALL contain all eligible records across pagination, with stable identifiers and resolved references, or fail explicitly; partial or mixed-revision content SHALL NOT be accepted as complete.
-
-#### Scenario: Paginated export
-- **WHEN** eligible content spans multiple source pages
-- **THEN** the completed snapshot contains every eligible record exactly once and identifies the revision it represents
-
-#### Scenario: Source changes during retrieval
-- **WHEN** the source revision changes between the start and end of retrieval
-- **THEN** the snapshot is rejected as inconsistent and is not published
-
-#### Scenario: Incomplete or invalid source
-- **WHEN** a required page, card, reference, or field cannot be retrieved or is invalid
-- **THEN** export fails with an actionable record-specific diagnostic instead of silently omitting content
 
 ### Requirement: Card-based recipe detection and article fallback
-The importer SHALL use public `wp/v2` posts, pages, media, taxonomy, authors, and approved comments, plus linked Create records. Import MUST NOT require helper-plugin routes or `pfoy_content_kind`. A linked `type=recipe` card identifies a recipe; a cardless published post is an article. SEO MAY come from `pfoy_seo`, other core REST fields, or the public page head. Guest submissions and publication lifecycle use the helper plugin.
+The runtime client SHALL resolve public posts and linked Create records through REST. A matching public `type=recipe` card identifies a recipe; a cardless published post is an article. Invalid markers, card types, or post associations SHALL fail closed rather than downgrading malformed recipe content.
 
 #### Scenario: Valid linked recipe card
-- **WHEN** a public post contains a Create card linked to a record declaring `type=recipe` with a matching canonical post association
-- **THEN** the export classifies it as a recipe and retains source identity and supported title, ingredient groups, instruction groups, notes, times, yield, images, and other supplied recipe fields
+- **WHEN** a public post links to a Create record declaring `type=recipe` with a matching canonical post association
+- **THEN** the runtime projection preserves source identity and supported title, ingredient groups, instruction groups, notes, times, yield, images, and supplied recipe fields
 
 #### Scenario: Ordinary post without a card
 - **WHEN** a published public post has no Create card
-- **THEN** the export classifies and exports it as an editorial article without requiring `pfoy_content_kind` or blocking the import
+- **THEN** the frontend renders it as an editorial article without requiring `pfoy_content_kind`
 
 #### Scenario: Malformed embedded recipe
-- **WHEN** a post contains a Create recipe marker/card with a missing or invalid Create record, invalid type, or mismatched post association
-- **THEN** export fails with the affected post/card identified and does not treat the post as an article
+- **WHEN** a post contains a Create marker with a missing or invalid record, invalid type, or mismatched post association
+- **THEN** the route or result is reported as unavailable/incomplete and the post is not presented as an article
 
 #### Scenario: Public content retrieval without helper plugin
-- **WHEN** the importer reads public posts, pages, taxonomies, media, authors, approved comments, and linked Create records from their public endpoints
-- **THEN** that read succeeds without `pfoy/v1` routes or `pfoy_content_kind`; guest submissions and revision/dispatch/acknowledgement remain distinct helper-plugin capabilities
+- **WHEN** the browser reads public posts, pages, taxonomies, media, authors, approved comments, and linked Create records
+- **THEN** public content retrieval succeeds through public APIs without requiring importer-only or administrative endpoints
 
 ### Requirement: Faithful recipe values
-Exported recipe values SHALL preserve the author's quantities, units, ordering, grouping, and supported formatting. Existing source-backed ratings and nutrition SHALL be retained when supplied; missing values SHALL remain absent. The system SHALL NOT infer nutrition, invent reviews, or calculate serving and unit conversions.
+Runtime recipe projections SHALL preserve the author's quantities, units, ordering, grouping, and supported formatting. Source-backed ratings and nutrition SHALL be retained when supplied; missing values SHALL remain absent. The frontend SHALL NOT infer nutrition, invent reviews, or calculate serving and unit conversions.
 
 #### Scenario: Optional data absent
 - **WHEN** a card has no nutrition or rating summary
-- **THEN** the snapshot contains no fabricated nutrition, rating count, or aggregate score
+- **THEN** the public recipe view contains no fabricated nutrition, rating count, or aggregate score
 
 #### Scenario: Authored ingredient expressions
 - **WHEN** ingredients contain fractions, ranges, mixed units, or explanatory text
 - **THEN** those values remain faithful to the source instead of being numerically reinterpreted
 
 ### Requirement: Safe article body and single recipe representation
-Article content SHALL retain supported semantic text, links, images, and public anchors while removing executable or unsafe markup and WordPress theme/plugin scripts. Create embeds SHALL become a single native recipe presentation without losing surrounding editorial content or duplicating the card.
+Runtime article content SHALL retain supported semantic text, links, images, and public anchors while removing executable or unsafe markup and WordPress theme/plugin scripts. A valid Create embed SHALL produce one native recipe presentation without losing surrounding editorial content or duplicating the card.
 
 #### Scenario: Embedded Create presentation
 - **WHEN** the article body contains a valid Create card embed and surrounding headings or photographs
-- **THEN** the public result retains the surrounding content and exposes one recipe card with its existing public anchor
+- **THEN** the rendered page retains the surrounding content and exposes one recipe card with its public anchor
 
 #### Scenario: Unsafe or plugin markup
 - **WHEN** source markup contains scripts, event handlers, unsafe URL schemes, or theme/plugin runtime dependencies
-- **THEN** executable content is removed without importing those runtimes into the public page
+- **THEN** executable content is removed before rendering
 
 ### Requirement: Public photography metadata
-The export SHALL preserve public image URLs, available responsive variants, dimensions, and editorial alternative text. Images SHALL remain served from the existing WordPress media service without a paid image service. Media URL preservation SHALL NOT authorize exporting exclusively nonpublic media.
+The runtime projection SHALL preserve public image URLs, available responsive variants, dimensions, and editorial alternative text. Images SHALL remain served from the existing WordPress media service without a paid image service. Media URL preservation SHALL NOT authorize exposing exclusively nonpublic media.
 
 #### Scenario: Responsive image source
 - **WHEN** WordPress supplies an image with multiple sizes and alternative text
-- **THEN** the snapshot exposes the available sizes, dimensions, and authored alternative text for responsive accessible rendering
+- **THEN** the frontend exposes the available sizes, dimensions, and authored alternative text for responsive accessible rendering
 
 #### Scenario: Legacy media link
-- **WHEN** an existing public article or search result references a legacy media URL
-- **THEN** the migration retains a reachable public image at that URL
+- **WHEN** public article content references a legacy media URL
+- **THEN** the image remains reachable through the configured public/CMS media mapping
 
 ### Requirement: Editorial SEO export
-The importer SHALL preserve available editorial SEO titles, descriptions, canonical URLs, robots directives, and social metadata using `pfoy_seo`, other supported core REST fields, or the public page head. It MUST NOT require `yoast/v1/get_head` or `pfoy_seo`. Missing optional values MAY use documented defaults only when confirmed unset; unavailable authored values SHALL fail rather than be discarded.
+The frontend SHALL use authored SEO titles, descriptions, canonical URLs, robots directives, and social metadata when available from public REST fields. It SHALL use documented defaults only for fields confirmed unset and SHALL NOT scrape public frontend HTML to populate runtime content.
 
 #### Scenario: Yoast REST head unavailable
-- **WHEN** the public `yoast/v1/get_head` route is unavailable but editorial SEO values exist in core REST fields or the rendered public page head
-- **THEN** those authored values remain available through the normalized content snapshot without requiring `pfoy_seo`
+- **WHEN** a public SEO REST field is unavailable but supported authored metadata is exposed through another public REST field
+- **THEN** the loaded page retains that authored value without requiring a private or administrative endpoint
 
 #### Scenario: Unset optional SEO value
-- **WHEN** an eligible post has no custom SEO title or description
-- **THEN** the resulting value follows the documented public-content default without using unpublished text
+- **WHEN** a public record has no custom SEO title or description
+- **THEN** the loaded page uses the documented public-content default without using unpublished text
 
 ### Requirement: Minimal public data exposure
-Public content artifacts SHALL exclude credentials, comment email and IP addresses, moderation-only fields, private WordPress user data, and operational secrets. Privileged export access SHALL remain server-side and SHALL NOT broaden the public-content boundary.
+Browser-visible content SHALL exclude credentials, comment email and IP addresses, moderation-only fields, private WordPress user data, and operational secrets. The client SHALL use only public endpoints and SHALL NOT place privileged credentials in browser configuration.
 
-#### Scenario: Privileged source access
-- **WHEN** a build authenticates to retrieve content
-- **THEN** public artifacts contain only the permitted public projection and no source credentials or private administrative fields
+#### Scenario: Public API projection
+- **WHEN** public content is fetched or rendered
+- **THEN** only the permitted public projection is present in browser-visible data
+
+#### Scenario: Private source fields
+- **WHEN** a public API response contains private or moderation-only fields
+- **THEN** those fields are excluded from the runtime projection
+### Requirement: Runtime public REST retrieval
+The frontend SHALL retrieve public posts, pages, taxonomy, media metadata, linked Create cards, and approved comments from WordPress REST as readers navigate or browse. It SHALL distinguish a missing public record from an unavailable, malformed, or cross-origin-blocked response.
+
+#### Scenario: Public content request
+- **WHEN** a reader opens a public recipe or article route
+- **THEN** the frontend resolves and validates the corresponding public WordPress content and any linked recipe card without a deployment-time content snapshot
+
+#### Scenario: Nonpublic or absent content
+- **WHEN** a path has no matching public published record
+- **THEN** the frontend reports not found without exposing drafts, private records, password-protected text, or private metadata
+
+#### Scenario: REST failure
+- **WHEN** a required REST request fails, is blocked by CORS, or returns invalid data
+- **THEN** the frontend reports retryable unavailability rather than misreporting the failure as a missing post
+
+### Requirement: Bounded public discovery queries
+Recipe, category, tag, and search views SHALL retrieve complete public result sets across WordPress pagination or explicitly identify incomplete results. Ingredient matching SHALL use source-backed Create ingredient text and SHALL NOT report incomplete results as no matches.
+
+#### Scenario: Paginated recipe search
+- **WHEN** public recipes span multiple WordPress API pages
+- **THEN** matching recipes are reachable without duplicates or silent truncation
+
+#### Scenario: Incomplete linked data
+- **WHEN** a required result page or linked recipe card is unavailable or invalid
+- **THEN** the interface identifies the result set as incomplete or unavailable rather than reporting a false no-results state
+
+#### Scenario: Browser-visible configuration
+- **WHEN** the application calls public REST endpoints
+- **THEN** it uses only public origins and exposes no WordPress or challenge-service credentials

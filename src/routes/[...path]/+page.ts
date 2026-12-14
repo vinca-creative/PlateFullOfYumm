@@ -1,18 +1,14 @@
 import { parseFragment, serializeOuter } from 'parse5';
 import type { DefaultTreeAdapterMap } from 'parse5';
 import { basePath as base } from '#lib/config.ts';
-import { error, redirect } from '@sveltejs/kit';
-import type { EntryGenerator, PageServerLoad } from './$types';
-import { getPublicRoutes, getSnapshot, findItem } from '#lib/server/content.ts';
+import { redirect } from '@sveltejs/kit';
+import type { PageLoad } from './$types';
+import { createWordPressClient } from '#lib/content/runtime-client.ts';
 import type { PublicContentItem } from '#lib/content/types.ts';
 import { publicConfig } from '#lib/config.ts';
-import { getLegacyRouteRedirect, getLegacyRouteEntries } from '#lib/server/legacy-routes.ts';
+import { getLegacyRouteRedirect } from '#lib/legacy-routes.ts';
 
-export const prerender = true;
-export const entries: EntryGenerator = () => {
-  const routes = new Set([...getPublicRoutes(), ...getLegacyRouteEntries()]);
-  return [...routes].map((path) => ({ path }));
-};
+export const prerender = false;
 
 function duration(seconds: number | null): string | undefined {
   if (seconds === null) return undefined;
@@ -104,27 +100,55 @@ function bodyParts(html: string, cardId: number | null): BodySegment[] {
   return combineAdjacent(fragment.childNodes.flatMap(split));
 }
 
-export const load: PageServerLoad = ({ params }) => {
-  const path = `/${params.path.replace(/^\/+|\/+$/g, '')}/`;
-  const legacyTarget = getLegacyRouteRedirect(path, base);
-  if (legacyTarget) redirect(308, legacyTarget);
-  const snapshot = getSnapshot();
-  const item = findItem(path);
-  const category = snapshot.categories.find((term) => term.path === path);
-  const tag = snapshot.tags.find((term) => term.path === path);
-  if (!item && !category && !tag) error(404, 'This page could not be found.');
-  const archive = category ?? tag;
-  const categoryItems = archive ? snapshot.items.filter((entry) => (category
-    ? entry.categories.some((term) => term.id === archive.id)
-    : entry.tags.some((term) => term.id === archive.id)))
-    .map(({ post_id, path, image, kind, title, excerpt }) => ({
-      post_id,
-      path,
-      kind,
-      title,
-      excerpt,
-      image: image ? { src: image.src, alt: image.alt, width: image.width, height: image.height } : null
-    })) : [];
+async function loadContent(path: string, wordpress: ReturnType<typeof createWordPressClient>) {
+  const absoluteUrl = (localPath: string) => `${publicConfig.siteOrigin}${base}${localPath}`;
+  let item: PublicContentItem | null;
+  let archiveData;
+  try {
+    item = await wordpress.getItem(path);
+    archiveData = item ? null : await wordpress.getArchive(path);
+  } catch {
+    return {
+      loadState: 'unavailable' as const,
+      item: null,
+      category: null,
+      categoryItems: [],
+      segments: [],
+      schemas: [],
+      canonical: absoluteUrl(path),
+      seo: null,
+      commentsState: 'unavailable' as const,
+      dataComplete: false
+    };
+  }
+
+  if (!item && !archiveData) {
+    return {
+      loadState: 'not-found' as const,
+      item: null,
+      category: null,
+      categoryItems: [],
+      segments: [],
+      schemas: [],
+      canonical: absoluteUrl(path),
+      seo: null,
+      commentsState: 'ready' as const,
+      dataComplete: true
+    };
+  }
+
+  let commentsState: 'ready' | 'unavailable' = 'ready';
+  if (item) {
+    try {
+      const comments = await wordpress.getComments(item.post_id);
+      item = { ...item, comments, comments_count: comments.length };
+    } catch {
+      commentsState = 'unavailable';
+    }
+  }
+
+  const archive = archiveData?.term ?? null;
+  const categoryItems = archiveData?.items ?? [];
   const schemas: unknown[] = [];
   const withBasePath = (value: string) => {
     if (!base) return value;
@@ -139,7 +163,6 @@ export const load: PageServerLoad = ({ params }) => {
   const recipe = itemWithCanonical ? recipeSchema(itemWithCanonical) : null;
   if (recipe) schemas.push(recipe);
   if (itemWithCanonical && itemWithCanonical.kind !== 'page') schemas.push({ '@context': 'https://schema.org', '@type': 'Article', headline: itemWithCanonical.title, description: itemWithCanonical.seo.description, datePublished: itemWithCanonical.date_published, dateModified: itemWithCanonical.date_modified, author: { '@type': 'Person', name: itemWithCanonical.author.name }, mainEntityOfPage: itemWithCanonical.seo.canonical, ...(itemWithCanonical.image ? { image: [itemWithCanonical.image.src] } : {}) });
-  const absoluteUrl = (localPath: string) => `${publicConfig.siteOrigin}${base}${localPath}`;
   const crumbs = [{ name: 'Home', url: absoluteUrl('/') }];
   if (archive) crumbs.push({ name: archive.name, url: absoluteUrl(archive.path) });
   else if (itemWithCanonical) {
@@ -151,15 +174,26 @@ export const load: PageServerLoad = ({ params }) => {
   if (itemWithCanonical && itemWithCanonical.kind !== 'page') schemas.push({ '@context': 'https://schema.org', '@type': 'Person', name: itemWithCanonical.author.name });
   const serializedItem = itemWithCanonical ? (({ content_html, ...rest }) => rest)(itemWithCanonical) : null;
   return {
+    loadState: 'ready' as const,
     item: serializedItem,
     category: archive,
     categoryItems,
     segments: item ? bodyParts(item.content_html, item.card_id).map((segment) => ({
       ...segment,
-      html: segment.html.replace(/(href=["'])\/(?!\/)/g, `$1${base}/`)
+      html: segment.html.replace(/(href=["'])\/(?!\/\/)/g, `$1${base}/`)
     })) : [],
     schemas: schemas.map(safeJson),
     canonical: seo?.canonical ?? absoluteUrl(archive?.path ?? '/'),
-    seo
+    seo,
+    commentsState,
+    dataComplete: archiveData?.complete ?? true
   };
+}
+
+export const load: PageLoad = ({ params, fetch }) => {
+  const path = `/${params.path.replace(/^\/+|\/+$/g, '')}/`;
+  const legacyTarget = getLegacyRouteRedirect(path, base);
+  if (legacyTarget) redirect(308, legacyTarget);
+  const wordpress = createWordPressClient(fetch);
+  return { path, content: loadContent(path, wordpress) };
 };

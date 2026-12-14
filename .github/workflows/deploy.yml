@@ -19,12 +19,12 @@ jobs:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     env:
-      PFOY_WORDPRESS_API_ROOT: ${{ vars.PFOY_WORDPRESS_API_ROOT }}
       PFOY_PUBLIC_SITE_ORIGIN: ${{ vars.PFOY_PUBLIC_SITE_ORIGIN }}
       PFOY_CMS_ORIGIN: ${{ vars.PFOY_CMS_ORIGIN }}
+      VITE_WORDPRESS_API_ROOT: ${{ vars.PFOY_WORDPRESS_API_ROOT }}
+      VITE_WORDPRESS_SITEMAP_PATH: ${{ vars.PFOY_WORDPRESS_SITEMAP_PATH }}
       VITE_CMS_ORIGIN: ${{ vars.PFOY_CMS_ORIGIN }}
       VITE_PUBLIC_SITE_ORIGIN: ${{ vars.PFOY_PUBLIC_SITE_ORIGIN }}
-      PAGES_ORIGIN: https://${{ github.repository_owner }}.github.io
       PAGES_BASE_PATH: /${{ github.event.repository.name }}
     steps:
       - name: Check out main source
@@ -36,26 +36,21 @@ jobs:
         with:
           node-version: 22.17.0
           cache: npm
-      - name: Require public content configuration
+      - name: Require public site and CMS origins for media redirects
         run: |
-          for name in PFOY_WORDPRESS_API_ROOT PFOY_PUBLIC_SITE_ORIGIN PFOY_CMS_ORIGIN; do
+          for name in PFOY_PUBLIC_SITE_ORIGIN PFOY_CMS_ORIGIN; do
             if [ -z "${!name}" ]; then
-              echo "::error::Required public content configuration is missing: $name."
+              echo "::error::Required public site configuration is missing: $name."
               exit 1
             fi
           done
       - name: Start with clean generated output
-        run: rm -rf build content-snapshot .svelte-kit release-artifact
+        run: rm -rf build .svelte-kit release-artifact
       - run: npm ci
-      - name: Fetch complete current public WordPress snapshot
-        run: npm run content:snapshot
-      - name: Preserve content snapshot for Pages URL transformation
-        run: cp -a content-snapshot "$RUNNER_TEMP/production-content-snapshot"
-      - name: Transform snapshot for GitHub Pages origin
-        run: node --experimental-strip-types scripts/transform-snapshot-origin.ts "$PFOY_PUBLIC_SITE_ORIGIN" "$PAGES_ORIGIN" "$PAGES_BASE_PATH"
       - name: Build GitHub Pages development site
         env:
           VITE_PUBLIC_SITE_ORIGIN: ${{ format('https://{0}.github.io', github.repository_owner) }}
+          VITE_WORDPRESS_API_ROOT: ${{ vars.PFOY_WORDPRESS_API_ROOT }}
           VITE_ADS_ENABLED: 'false'
           VITE_ADS_PUBLISHER_ID: ca-pub-3611846975019947
           VITE_ADS_FIRST_SLOT: '9535700852'
@@ -64,23 +59,18 @@ jobs:
           VITE_ADS_SELLER_LINE: ${{ vars.PFOY_ADS_SELLER_LINE }}
           PFOY_GITHUB_PAGES_BASE_PATH: /${{ github.event.repository.name }}
         run: npm run build
-      - name: Audit GitHub Pages static artifact
-        run: |
-          mkdir -p release-artifact
-          node --experimental-strip-types scripts/static-artifact-audit.ts build content-snapshot/snapshot.json "$PAGES_BASE_PATH" release-artifact/pages-route-asset-manifest.json
+
       - name: Upload GitHub Pages artifact
         uses: actions/upload-pages-artifact@v3
         with:
           name: github-pages-${{ github.run_id }}-${{ github.run_attempt }}
           path: build
           retention-days: 7
-      - name: Restore the validated public snapshot
-        run: |
-          rm -rf content-snapshot
-          cp -a "$RUNNER_TEMP/production-content-snapshot" content-snapshot
+
       - name: Build root-path Cloudflare site
         env:
           VITE_PUBLIC_SITE_ORIGIN: ${{ vars.PFOY_PUBLIC_SITE_ORIGIN }}
+          VITE_WORDPRESS_API_ROOT: ${{ vars.PFOY_WORDPRESS_API_ROOT }}
           VITE_ADS_ENABLED: 'false'
           VITE_ADS_PUBLISHER_ID: ca-pub-3611846975019947
           VITE_ADS_FIRST_SLOT: '9535700852'
@@ -93,7 +83,6 @@ jobs:
           npm run build
           node --experimental-strip-types scripts/write-media-redirects.ts
           cp .github/workflows/_headers build/_headers
-          node --experimental-strip-types scripts/static-artifact-audit.ts build content-snapshot/snapshot.json '' release-artifact/cloudflare-route-asset-manifest.json
           mkdir -p release-artifact
           cp -a build release-artifact/build
       - name: Upload complete production artifact
@@ -143,7 +132,6 @@ jobs:
     environment:
       name: prod
     env:
-      PFOY_WORDPRESS_API_ROOT: ${{ vars.PFOY_WORDPRESS_API_ROOT }}
       PFOY_PUBLIC_SITE_ORIGIN: ${{ vars.PFOY_PUBLIC_SITE_ORIGIN }}
       PFOY_CMS_ORIGIN: ${{ vars.PFOY_CMS_ORIGIN }}
       PFOY_DEPLOYMENT_TARGET: ${{ vars.PFOY_DEPLOYMENT_TARGET || 'workers' }}

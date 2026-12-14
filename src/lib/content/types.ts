@@ -111,11 +111,3 @@ export interface ContentPage {
   items: PublicContentItem[];
 }
 
-export interface ContentSnapshot {
-  contract_version: 1;
-  revision: string;
-  fetched_at: string;
-  items: PublicContentItem[];
-  categories: TaxonomyTerm[];
-  tags: TaxonomyTerm[];
-}

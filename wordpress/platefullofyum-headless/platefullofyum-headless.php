@@ -26,6 +26,10 @@ final class PFOY_Headless_Content {
 		add_action( 'rest_api_init', array( __CLASS__, 'register_comment_routes' ) );
 		add_action( 'rest_api_init', array( __CLASS__, 'register_publication_routes' ) );
 		add_action( 'init', array( __CLASS__, 'initialize_publication' ), 1 );
+		add_filter( 'wp_sitemaps_posts_entry', array( __CLASS__, 'filter_sitemap_entry' ), 10, 3 );
+		add_filter( 'wpseo_sitemap_entry', array( __CLASS__, 'filter_yoast_sitemap_entry' ), 10, 3 );
+		add_action( 'pre_get_posts', array( __CLASS__, 'exclude_noindex_feed_posts' ) );
+		add_filter( 'the_permalink_rss', array( __CLASS__, 'filter_feed_permalink' ) );
 		add_action( 'wp_after_insert_post', array( __CLASS__, 'post_changed' ), 10, 4 );
 		add_action( 'added_post_meta', array( __CLASS__, 'post_meta_changed' ), 10, 4 );
 		add_action( 'updated_post_meta', array( __CLASS__, 'post_meta_changed' ), 10, 4 );
@@ -286,6 +290,83 @@ final class PFOY_Headless_Content {
 
 	private static function public_media_post( $post ) {
 		return $post && 'attachment' === $post->post_type && in_array( $post->post_status, array( 'inherit', 'publish' ), true );
+	}
+	public static function filter_sitemap_entry( $entry, $post, $post_type ) {
+		if ( ! self::public_content_post( $post ) || self::is_noindex( $post->ID ) || ! is_array( $entry ) || ! isset( $entry['loc'] ) ) {
+			return false;
+		}
+		$frontend_permalink = self::frontend_permalink( $post );
+		if ( ! $frontend_permalink ) {
+			return false;
+		}
+		$entry['loc'] = $frontend_permalink;
+		return $entry;
+	}
+
+	public static function filter_yoast_sitemap_entry( $entry, $type, $object ) {
+		if ( ! $object instanceof WP_Post ) {
+			return $entry;
+		}
+		return self::filter_sitemap_entry( $entry, $object, $type );
+	}
+
+	public static function exclude_noindex_feed_posts( $query ) {
+		if ( is_admin() || ! $query instanceof WP_Query || ! $query->is_main_query() || ! $query->is_feed() ) {
+			return;
+		}
+		if ( ! self::frontend_permalink_origin_configured() ) {
+			$query->set( 'post__in', array( 0 ) );
+			return;
+		}
+		$meta_query = (array) $query->get( 'meta_query' );
+		$meta_query[] = array(
+			'relation' => 'OR',
+			array(
+				'key'     => '_yoast_wpseo_meta-robots-noindex',
+				'compare' => 'NOT EXISTS',
+			),
+			array(
+				'key'     => '_yoast_wpseo_meta-robots-noindex',
+				'value'   => array( '1', 'noindex' ),
+				'compare' => 'NOT IN',
+			),
+		);
+		$query->set( 'meta_query', $meta_query );
+	}
+
+	public static function filter_feed_permalink( $permalink ) {
+		$post = get_post();
+		if ( ! self::public_content_post( $post ) ) {
+			return $permalink;
+		}
+		$frontend_permalink = self::frontend_permalink( $post );
+		return $frontend_permalink ? $frontend_permalink : '';
+	}
+
+	private static function is_noindex( $post_id ) {
+		$value = get_post_meta( $post_id, '_yoast_wpseo_meta-robots-noindex', true );
+		return in_array( strtolower( (string) $value ), array( '1', 'noindex', 'true' ), true );
+	}
+
+	private static function frontend_permalink_origin_configured() {
+		if ( ! defined( 'PFOY_PUBLIC_ORIGIN' ) ) {
+			return false;
+		}
+		$origin = rtrim( (string) PFOY_PUBLIC_ORIGIN, '/' );
+		$parts = wp_parse_url( $origin );
+		return is_array( $parts ) && isset( $parts['scheme'], $parts['host'] ) && in_array( strtolower( $parts['scheme'] ), array( 'http', 'https' ), true ) && ! isset( $parts['user'] ) && ! isset( $parts['pass'] ) && ( ! isset( $parts['path'] ) || '' === $parts['path'] ) && ! isset( $parts['query'] ) && ! isset( $parts['fragment'] );
+	}
+
+	private static function frontend_permalink( $post ) {
+		if ( ! self::frontend_permalink_origin_configured() ) {
+			return false;
+		}
+		$origin = rtrim( (string) PFOY_PUBLIC_ORIGIN, '/' );
+		$permalink_path = wp_parse_url( get_permalink( $post ), PHP_URL_PATH );
+		if ( ! is_string( $permalink_path ) || '' === $permalink_path || '/' !== $permalink_path[0] ) {
+			return false;
+		}
+		return $origin . $permalink_path;
 	}
 
 	private static function create_card_post_types() {

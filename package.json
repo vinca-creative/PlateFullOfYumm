@@ -15,8 +15,7 @@
     "preview": "vite preview",
     "check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
     "check:php": "node scripts/check-php-syntax.mjs",
-    "test:content": "node --experimental-strip-types --test tests/*.test.mjs",
-    "content:snapshot": "node --env-file-if-exists=.env --experimental-strip-types scripts/fetch-content.ts"
+    "test:content": "node --experimental-strip-types --test tests/*.test.mjs"
   },
   "devDependencies": {
     "@fontsource-variable/fraunces": "5.3.0",

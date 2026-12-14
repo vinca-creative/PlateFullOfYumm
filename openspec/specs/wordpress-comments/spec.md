@@ -7,41 +7,31 @@ Preserve WordPress-owned discussion and moderation while giving public readers a
 ## Requirements
 
 ### Requirement: WordPress-owned comment records
-WordPress SHALL remain the authoritative comment database and moderation system. Public comment views SHALL expose approved comments only and preserve their post association, parent-child relationships, public author name, date, and sanitized text. No separate comment database or browser-controlled approval state SHALL be introduced.
+WordPress SHALL remain the authoritative comment database and moderation system. Public runtime comment views SHALL expose approved comments only and preserve their post association, parent-child relationships, public author name, date, and sanitized text. No separate comment database or browser-controlled approval state SHALL be introduced.
 
 #### Scenario: Existing approved thread
 - **WHEN** a public post has approved top-level comments and replies
-- **THEN** its public thread preserves those records and reply relationships using their WordPress identities
+- **THEN** its runtime thread preserves those records and reply relationships using their WordPress identities
 
 #### Scenario: Nonpublic comment
 - **WHEN** a comment is pending, spam, trashed, deleted, or otherwise unapproved
-- **THEN** it is excluded from public snapshots and fresh public reads
+- **THEN** it is excluded from public runtime reads and views
 
-### Requirement: Readable static comment snapshot
-Each eligible page SHALL contain its approved comment snapshot in initial HTML, labeled as a build-time snapshot rather than a guaranteed current view. Snapshot comments SHALL remain readable without JavaScript. Live reading and submission enhancements SHALL clearly disclose when JavaScript is required.
-
-#### Scenario: JavaScript unavailable
-- **WHEN** a reader opens a recipe without JavaScript
-- **THEN** approved snapshot threads remain readable and live-update or submission controls do not imply they are functional
-
-#### Scenario: No approved comments
-- **WHEN** the successful snapshot contains no approved comments
-- **THEN** the page shows an explicit empty-discussion state rather than an indefinite loading state
 
 ### Requirement: Fresh paginated public reads
-With JavaScript enabled, comments SHALL request fresh approved records from WordPress, support all available pages, and reconcile by stable identities without duplicate comments or broken reply associations. Loading, partial-page, empty, and failure states SHALL be distinguishable; unread pages SHALL not be represented as a complete current thread.
+With JavaScript enabled, the frontend SHALL fetch approved public comments from WordPress for the loaded public post, retrieve all required pages, preserve stable identities and reply relationships, and distinguish loading, empty, complete, and unavailable results. It SHALL NOT represent a failed or incomplete read as an empty or current thread.
 
 #### Scenario: Multiple comment pages
-- **WHEN** approved comments span multiple pages
-- **THEN** the reader can access every page and the interface preserves the thread relationships without duplicate records
+- **WHEN** approved comments span multiple API pages
+- **THEN** the complete runtime thread preserves every valid record and reply relationship without duplicates
 
-#### Scenario: Snapshot comment removed
-- **WHEN** a previously snapshotted comment is absent from a successfully retrieved complete current thread
-- **THEN** the live view no longer displays it as an approved current comment
+#### Scenario: Comment removed from public visibility
+- **WHEN** a comment is absent from a successfully retrieved complete approved thread
+- **THEN** the loaded view does not present it as an approved current comment
 
 #### Scenario: Fresh read unavailable
-- **WHEN** a current comment request fails or returns an incomplete result
-- **THEN** the last readable snapshot is retained as needed and clearly labeled as not current, with the refresh failure disclosed
+- **WHEN** a required comment request fails, returns invalid data, or is blocked by CORS
+- **THEN** the UI reports comments unavailable/incomplete and does not claim that the thread is empty or current
 
 ### Requirement: Guest submission contract
 The public submission endpoint SHALL accept only the post identifier, optional reply parent, guest name, guest email, comment text, and anti-abuse proof. It SHALL validate required fields, sanitize public text, and submit through WordPress's native moderation pipeline. It SHALL reject client-supplied approval, author identity, capability, or moderation fields.
@@ -102,6 +92,27 @@ Browser comment access SHALL use the WordPress endpoint with cross-origin permis
 #### Scenario: Guest email privacy
 - **WHEN** an accepted comment is displayed or fetched publicly
 - **THEN** its guest email and IP address are absent from public HTML, data, and responses
+### Requirement: Runtime approved comment display
+The frontend SHALL display only validated approved public comments returned for the loaded public post. It SHALL preserve public identity, parent relationships, author/date/text fields, and an explicit empty state while excluding email, IP address, and moderation data.
+
+#### Scenario: Complete approved thread
+- **WHEN** the public comment endpoint returns a complete approved thread
+- **THEN** the loaded page displays each comment and attaches replies to their public parents
+
+#### Scenario: Confirmed empty discussion
+- **WHEN** the endpoint confirms a complete empty approved thread
+- **THEN** the page displays an explicit empty-discussion state
+
+#### Scenario: Unavailable comment endpoint
+- **WHEN** the endpoint is unavailable or the response is incomplete
+- **THEN** the page reports comments unavailable with a retry action and does not show a false empty state
+
+### Requirement: Runtime moderation visibility
+Approval, public edits, removal, spam assignment, and changes out of approved visibility SHALL be reflected by the next successful complete runtime comment read. Comment visibility SHALL NOT depend on a static-site rebuild.
+
+#### Scenario: Moderator changes visibility
+- **WHEN** a moderator approves, edits, or removes a comment
+- **THEN** a later complete runtime read reflects the current public comment state
 
 ### Requirement: Honest submission feedback
 The form SHALL distinguish validation, challenge, rate-limit, network, moderation-pending, and accepted-public outcomes. Failure or an uncertain network outcome SHALL not be represented as successful publication. Submitted text SHALL remain available for correction after a rejected request.
@@ -114,9 +125,3 @@ The form SHALL distinguish validation, challenge, rate-limit, network, moderatio
 - **WHEN** validation fails or a network failure prevents confirmation
 - **THEN** the interface describes the failure or uncertainty, preserves the user's text, and does not claim the comment was published
 
-### Requirement: Moderation-driven snapshot updates
-Approval, public comment edits, removal, spam assignment, and changes out of approved visibility SHALL request a rebuild so static snapshots eventually match WordPress. A failed rebuild SHALL not be reported as a successful snapshot update.
-
-#### Scenario: Moderator removes approved comment
-- **WHEN** an approved comment is removed from public visibility
-- **THEN** fresh reads omit it and a rebuild is requested to remove it from subsequent static snapshots

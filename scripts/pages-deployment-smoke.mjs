@@ -13,6 +13,10 @@ export async function runPagesSmoke({ pageUrl, basePath, fetchImpl = fetch }) {
   const response = await fetchImpl(`${deployment.origin}${base}/`, { redirect: 'manual' });
   if (!response.ok || (response.status >= 300 && response.status < 400)) fail(`Homepage returned HTTP ${response.status}.`);
   if (!(await response.text()).trim()) fail('Homepage response body is empty.');
+
+  const deepLink = await fetchImpl(`${deployment.origin}${base}/__pfoy_spa_smoke__/`, { redirect: 'manual' });
+  if (![200, 404].includes(deepLink.status)) fail(`Deep-link fallback returned HTTP ${deepLink.status}.`);
+  if (!(await deepLink.text()).includes('data-sveltekit-preload-data="hover"')) fail('Deep-link response did not contain the application shell.');
   return { status: response.status };
 }
 

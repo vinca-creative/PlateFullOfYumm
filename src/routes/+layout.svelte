@@ -9,8 +9,23 @@
   import { publicConfig } from '#lib/config.ts';
   import type { LayoutData } from './$types';
   let { data, children }: { data: LayoutData; children: import('svelte').Snippet } = $props();
-  const aboutPage = $derived(data.pages.find((page) => /about|asha/i.test(`${page.title} ${page.path}`)));
-  const legalPages = $derived(data.pages.filter((page) => /privacy|disclaimer|terms/i.test(`${page.title} ${page.path}`)));
+  type Navigation = Awaited<LayoutData['navigation']>;
+  let categories = $state<Navigation['categories']>([]);
+  let pages = $state<Navigation['pages']>([]);
+  let navigationState = $state<'loading' | 'ready' | 'unavailable'>('loading');
+  $effect(() => {
+    let active = true;
+    void data.navigation.then((result) => {
+      if (!active) return;
+      categories = result.categories;
+      pages = result.pages;
+      navigationState = result.navigationState;
+    });
+    return () => { active = false; };
+  });
+  const aboutPage = $derived(pages.find((page) => /about|asha/i.test(`${page.title} ${page.path}`)));
+  const legalPages = $derived(pages.filter((page) => /privacy|disclaimer|terms/i.test(`${page.title} ${page.path}`)));
+  const navigationUnavailable = $derived(navigationState === 'unavailable');
 </script>
 
 <svelte:head>
@@ -20,14 +35,19 @@
 
 <div class="top">A LITTLE EVERYDAY DELICIOUS.</div>
 <div class="wrap">
-  <SiteHeader categories={data.categories} aboutPath={aboutPage?.path ?? null} />
+  <SiteHeader categories={categories} aboutPath={aboutPage?.path ?? null} />
+  {#if navigationState === 'loading'}
+    <p class="load-notice" role="status">Loading navigation…</p>
+  {:else if navigationUnavailable}
+    <p class="load-notice" role="status">Some navigation is unavailable while content reloads. You can retry by reloading this page.</p>
+  {/if}
 </div>
 {@render children()}
 {#if publicConfig.adsEnabled}<Advertising />{/if}
 <footer class="site-footer">
   <div class="footer-inner wrap">
     <div><a class="footer-brand" href="{base}/">plate full <em>of</em> yum ✳</a><p>Good food, thoughtful stories, and recipes from Asha’s kitchen.</p></div>
-    <nav aria-label="Footer navigation"><a href="{base}/recipes/">Browse recipes</a>{#if aboutPage}<a href="{base}{aboutPage.path}">About Asha</a>{/if}{#each legalPages as page (page.post_id)}<a href="{base}{page.path}">{page.title}</a>{/each}<a href="{base}/rss.xml">RSS feed</a><a href="{base}/sitemap.xml">Sitemap</a></nav>
+    <nav aria-label="Footer navigation"><a href="{base}/recipes/">Browse recipes</a>{#if aboutPage}<a href="{base}{aboutPage.path}">About Asha</a>{/if}{#each legalPages as page (page.post_id)}<a href="{base}{page.path}">{page.title}</a>{/each}<a href="{publicConfig.cmsOrigin}/feed/">RSS feed</a><a href="{publicConfig.cmsOrigin}{publicConfig.wordpressSitemapPath}">Sitemap</a></nav>
     <small class="copyright">© {new Date().getFullYear()} Plate Full of Yum</small>
   </div>
 </footer>
@@ -36,6 +56,7 @@
   :global(body) { min-width: 320px; font-family: var(--font-body); }
   .footer-brand { color: inherit; font: 28px var(--font-display); letter-spacing: -1.6px; }
   .footer-brand em { color: #a9b69d; font-weight: normal; }
+  .load-notice { margin: 0 auto 1rem; padding: .75rem 1rem; border: 1px solid var(--line); color: var(--muted); font-size: .9rem; }
   .footer-inner { gap: 1rem 2rem; }
   .footer-inner p { color: #becabb; font-size: 12px; }
   .footer-inner nav { flex-wrap: wrap; gap: .8rem 1.3rem; font-size: 12px; }

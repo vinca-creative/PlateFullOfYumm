@@ -1,62 +1,29 @@
 <script lang="ts">
   import { basePath as base, publicConfig } from '#lib/config.ts';
-  import { onMount } from 'svelte';
   import type { PageData } from './$types';
-  type SearchRecipe = {
-    id: number;
-    title: string;
-    path: string;
-    excerpt: string;
-    categories: Array<{ id: number; name: string; path: string }>;
-    image: { src: string; alt: string; width: number; height: number } | null;
-    ingredients: string[];
-  };
-  let { data }: { data: PageData } = $props();
-  const socialImage = $derived(data.recipes.find((recipe) => recipe.image)?.image?.src ?? null);
+
+  type Directory = Awaited<PageData['directory']>;
+  type SearchRecipe = Directory['recipes'][number];
+  let { data: routeData }: { data: PageData } = $props();
   let query = $state('');
   let category = $state('');
   let recipes = $state<SearchRecipe[]>([]);
-  let searchState = $state<'idle' | 'loading' | 'ready' | 'failed'>('idle');
-
-  function isSearchIndex(value: unknown): value is { revision: string; recipes: SearchRecipe[] } {
-    if (!value || typeof value !== 'object') return false;
-    const payload = value as Record<string, unknown>;
-    return typeof payload.revision === 'string' && Array.isArray(payload.recipes) && payload.recipes.every((entry: unknown) => {
-      if (!entry || typeof entry !== 'object') return false;
-      const recipe = entry as Record<string, unknown>;
-      const image = recipe.image;
-      const validImage = image === null || (!!image && typeof image === 'object'
-        && typeof (image as Record<string, unknown>).src === 'string'
-        && typeof (image as Record<string, unknown>).alt === 'string'
-        && Number.isSafeInteger((image as Record<string, unknown>).width)
-        && Number.isSafeInteger((image as Record<string, unknown>).height));
-      return Number.isSafeInteger(recipe.id) && Number(recipe.id) > 0
-        && typeof recipe.title === 'string' && typeof recipe.path === 'string' && recipe.path.startsWith('/')
-        && typeof recipe.excerpt === 'string' && validImage
-        && Array.isArray(recipe.categories) && recipe.categories.every((term: unknown) => !!term && typeof term === 'object'
-          && Number.isSafeInteger((term as Record<string, unknown>).id)
-          && typeof (term as Record<string, unknown>).name === 'string'
-          && typeof (term as Record<string, unknown>).path === 'string')
-        && Array.isArray(recipe.ingredients) && recipe.ingredients.every((ingredient: unknown) => typeof ingredient === 'string');
+  let categories = $state<Directory['categories']>([]);
+  let searchState = $state<'loading' | 'ready' | 'incomplete' | 'failed'>('loading');
+  $effect(() => {
+    let active = true;
+    void routeData.directory.then((result) => {
+      if (!active) return;
+      recipes = result.recipes;
+      categories = result.categories;
+      searchState = result.contentState === 'ready' ? 'ready' : result.contentState === 'incomplete' ? 'incomplete' : 'failed';
     });
-  }
-
-  onMount(async () => {
-    searchState = 'loading';
-    try {
-      const response = await fetch(`${base}/search.json`, { headers: { Accept: 'application/json' } });
-      if (!response.ok) throw new Error('Search index request failed');
-      const payload: unknown = await response.json();
-      if (!isSearchIndex(payload)) throw new Error('Search index response is invalid');
-      recipes = payload.recipes;
-      searchState = 'ready';
-    } catch {
-      searchState = 'failed';
-    }
+    return () => { active = false; };
   });
+  const socialImage = $derived(recipes.find((recipe) => recipe.image)?.image?.src ?? null);
 
   const matches = $derived.by(() => {
-    if (searchState !== 'ready') return [];
+    if (searchState !== 'ready' && searchState !== 'incomplete') return [];
     const needle = query.trim().toLocaleLowerCase();
     return recipes.filter((recipe) => (!category || recipe.categories.some((term) => String(term.id) === category)) && (!needle || `${recipe.title} ${recipe.excerpt} ${recipe.ingredients.join(' ')}`.toLocaleLowerCase().includes(needle)));
   });
@@ -77,29 +44,22 @@
 <main id="main" class="wrap listing">
   <section class="page-intro"><p class="eyebrow">Find something good</p><h1>Recipes</h1>
   <p class="intro">Search Asha’s recipes by name or ingredient, or browse by category.</p></section>
-  <noscript><p class="empty">Active search needs JavaScript. All published recipes and their category links remain browseable below.</p></noscript>
+  <noscript><p class="empty">Recipe browsing requires JavaScript. Enable it to load current recipe content.</p></noscript>
   <section id="search" aria-label="Search recipes">
-    <div class="filters index-controls"><label class="search" for="recipe-search"><span aria-hidden="true">⌕</span><input id="recipe-search" type="search" bind:value={query} placeholder="Search recipes or ingredients…" aria-label="Recipe or ingredient" /></label><label class="category-filter" for="category-filter"><span class="eyebrow">Category</span><select id="category-filter" bind:value={category} aria-label="Filter by category"><option value="">All categories</option>{#each data.categories as item (item.id)}<option value={String(item.id)}>{item.name}</option>{/each}</select></label></div>
+    <div class="filters index-controls"><label class="search" for="recipe-search"><span aria-hidden="true">⌕</span><input id="recipe-search" type="search" bind:value={query} placeholder="Search recipes or ingredients…" aria-label="Recipe or ingredient" /></label><label class="category-filter" for="category-filter"><span class="eyebrow">Category</span><select id="category-filter" bind:value={category} aria-label="Filter by category"><option value="">All categories</option>{#each categories as item (item.id)}<option value={String(item.id)}>{item.name}</option>{/each}</select></label></div>
     {#if searchState === 'loading'}
-      <p class="result-count" role="status">Loading recipe search…</p>
+      <p class="empty" role="status">Loading content…</p>
     {:else if searchState === 'failed'}
-      <p class="empty" role="status">Recipe search is unavailable right now. The published recipe list remains available below.</p>
-    {:else if searchState === 'ready'}
+      <p class="empty" role="alert">Recipe search is unavailable right now. <button type="button" onclick={() => location.reload()}>Try again</button></p>
+    {:else if searchState === 'ready' || searchState === 'incomplete'}
       <p class="result-count" aria-live="polite">{query || category ? `${matches.length} ${matches.length === 1 ? 'recipe' : 'recipes'} found` : `${matches.length} recipes`}</p>
       {#if matches.length}
         <div class="grid">{#each matches as recipe (recipe.id)}<a class="card" href="{base}{recipe.path}">{#if recipe.image}<img src={recipe.image.src} alt={recipe.image.alt} width={recipe.image.width} height={recipe.image.height} loading="lazy" />{/if}<div><h3>{recipe.title}</h3><p>{recipe.excerpt}</p>{#if recipe.categories.length}<span>{recipe.categories.map((term) => term.name).join(' · ')}</span>{/if}</div></a>{/each}</div>
       {:else if query || category}
-        <p class="empty" role="status">No recipes match your search. Try another word or category.</p>
+        {#if searchState === 'incomplete'}<p class="empty" role="status">Some recipe cards were unavailable, so results may be incomplete.</p>{:else}<p class="empty" role="status">No recipes match your search. Try another word or category.</p>{/if}
       {:else}
-        <p class="empty">Recipes will appear here when they are available in the published content.</p>
+        <p class="empty">{searchState === 'incomplete' ? 'Some recipe cards are unavailable, so this list may be incomplete.' : 'Recipes will appear here when they are available in the published content.'}</p>
       {/if}
-    {/if}
-    {#if searchState !== 'ready'}
-    <h2 class="browse-heading">Browse all published recipes</h2>
-    <nav class="category-browse" aria-label="Recipe categories">
-      <ul>{#each data.categories as item (item.id)}<li><a href="{base}{item.path}">{item.name}</a></li>{/each}</ul>
-    </nav>
-    <div class="grid">{#each data.recipes as recipe (recipe.post_id)}<a class="card" href="{base}{recipe.path}">{#if recipe.image}<img src={recipe.image.src} alt={recipe.image.alt} width={recipe.image.width} height={recipe.image.height} loading="lazy" />{/if}<div><h3>{recipe.title}</h3><p>{recipe.excerpt}</p>{#if recipe.categories.length}<span>{recipe.categories.map((term) => term.name).join(' · ')}</span>{/if}</div></a>{/each}</div>
     {/if}
   </section>
 </main>
@@ -126,9 +86,7 @@
   .card p { margin: 0 0 12px; color: var(--muted); font: 15px/1.6 var(--font-body); }
   .card span { color: var(--muted); font: 9px var(--font-body); letter-spacing: 1.3px; text-transform: uppercase; }
   .empty { padding: 30px 0; color: var(--muted); font: 15px/1.6 var(--font-body); }
-  .browse-heading { margin: 2rem 0 1rem; font: normal 25px var(--font-display); }
-  .category-browse ul { display: flex; flex-wrap: wrap; gap: 10px; margin: .5rem 0 1.2rem; padding: 0; list-style: none; font: 12px var(--font-body); }
-  .category-browse a { display: inline-flex; min-height: 2.75rem; align-items: center; padding: 10px 16px; border: 1px solid var(--sage); border-radius: 30px; color: var(--forest); }
+  .empty button { border: 0; background: transparent; color: var(--forest); text-decoration: underline; cursor: pointer; font: inherit; }
   @media(max-width:900px) { .grid { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 23px 15px; } .card img { height: 330px; } }
   @media(max-width:600px) { .grid { gap: 23px 15px; } .card img { height: 210px; } .category-filter { width: 100%; justify-content: space-between; } }
 </style>

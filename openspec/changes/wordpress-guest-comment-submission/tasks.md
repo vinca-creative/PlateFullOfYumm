@@ -10,14 +10,14 @@
 
 ## 2. Frontend submission experience
 
-- [ ] 2.1 Implement the accessible guest comment/reply form using the static comment snapshot; do not require a live comment-read endpoint to render or submit.
-- [ ] 2.2 Provide distinct pending-review, accepted-public, validation, challenge, rate-limit, closed/unavailable, and unknown-outcome feedback; retain drafts after rejection or uncertainty and never insert pending comments into the approved thread.
-- [ ] 2.3 Verify keyboard and screen-reader operation, reply navigation, challenge unavailable/expired behavior, and continued snapshot readability with JavaScript or the endpoint unavailable.
+- [ ] 2.1 Implement the accessible guest comment/reply form using the runtime-loaded public post ID and `comments_open` state. Populate reply targets only from approved comments loaded for that post; do not require generated snapshots.
+- [ ] 2.2 Provide distinct pending-review, accepted-public, validation, challenge, rate-limit, closed/unavailable, and unknown-outcome feedback; retain drafts after rejection or uncertainty and never insert pending comments into the approved thread or clear comments already loaded.
+- [ ] 2.3 Verify keyboard and screen-reader operation, reply navigation from runtime approved parents, challenge unavailable/expired behavior, top-level submission when the post is open but comment reading is unavailable, and the JavaScript-required shell with no snapshot fallback.
 
 ## 3. Owner configuration and documentation
 
 - [ ] 3.1 Document plugin installation/activation, exact `PFOY_PUBLIC_ORIGIN`, server-only Turnstile secret and expected hostname, public frontend site key, and secure storage boundaries.
-- [ ] 3.2 Document moderation, uncertain-outcome recovery, IP retention considerations, and that guest submissions are optional and do not affect static content builds or deployments.
+- [ ] 3.2 Document moderation, uncertain-outcome recovery, IP retention considerations, and that guest submissions are optional and do not gate runtime public content reads or static app builds.
 
 ## 4. Authorized staging acceptance
 
@@ -27,4 +27,4 @@
 
 ## External acceptance prerequisites
 
-- **4.1–4.3:** An owner-authorized staging WordPress site with the helper plugin installed, exact frontend origin configured, Turnstile test site/secret/hostname provisioned securely, and an authorized moderator are required. The public helper route previously returned HTTP 404; public production behavior remains unverified.
+- **4.1–4.3:** An owner-authorized WordPress staging site with the helper plugin installed, exact frontend origin configured, Turnstile test site/secret/hostname provisioned securely, and an authorized moderator are required. The public approved-comments GET route previously returned HTTP 404; runtime GET acceptance, production CORS, and POST behavior remain unverified.

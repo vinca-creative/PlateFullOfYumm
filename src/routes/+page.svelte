@@ -1,63 +1,84 @@
 <script lang="ts">
   import type { PageData } from './$types';
   import { basePath as base, publicConfig } from '#lib/config.ts';
-  let { data }: { data: PageData } = $props();
-  const socialImage = $derived(data.frontPage?.seo.og_image ?? data.frontPage?.image?.src ?? data.featured?.image?.src ?? null);
-  const frontCanonical = $derived.by(() => {
-    const canonical = data.frontPage?.seo.canonical;
-    if (!canonical) return `${publicConfig.siteOrigin}${base}/`;
-    const url = new URL(canonical);
-    if (!base || url.origin !== publicConfig.siteOrigin || url.pathname === base || url.pathname.startsWith(`${base}/`)) return canonical;
-    return `${url.origin}${base}${url.pathname}${url.search}${url.hash}`;
+  let { data: routeData }: { data: PageData } = $props();
+  type Home = Awaited<PageData['home']>['data'];
+  const emptyHome: Home = {
+    frontPage: null,
+    complete: false,
+    featured: null,
+    recipes: [],
+    stories: [],
+    balancedBitesArticle: null,
+    balancedBitesCategory: null,
+    categories: []
+  };
+  let home = $state<Home>(emptyHome);
+  let contentState = $state<'loading' | 'ready' | 'incomplete' | 'unavailable'>('loading');
+  $effect(() => {
+    let active = true;
+    void routeData.home.then((result) => {
+      if (!active) return;
+      home = result.data;
+      contentState = result.contentState;
+    });
+    return () => { active = false; };
   });
+  const socialImage = $derived(home.featured?.image?.src ?? null);
+  const frontCanonical = `${publicConfig.siteOrigin}${base}/`;
 </script>
 
 <svelte:head>
-  <title>{data.frontPage?.seo.title || 'Plate Full of Yum — Recipes from Asha’s Kitchen'}</title>
-  <meta name="description" content={data.frontPage?.seo.description || 'Find thoughtful recipes and stories from Asha’s kitchen.'} />
+  <title>Plate Full of Yum — Recipes from Asha’s Kitchen</title>
+  <meta name="description" content="Find thoughtful recipes and stories from Asha’s kitchen." />
   <link rel="canonical" href={frontCanonical} />
-  <meta name="robots" content={data.frontPage?.seo.robots ?? 'index,follow'} />
-  <meta property="og:title" content={data.frontPage?.seo.og_title || data.frontPage?.seo.title || 'Plate Full of Yum — Recipes from Asha’s Kitchen'} />
-  <meta property="og:description" content={data.frontPage?.seo.og_description || data.frontPage?.seo.description || 'Find thoughtful recipes and stories from Asha’s kitchen.'} />
+  <meta name="robots" content="index,follow" />
+  <meta property="og:title" content="Plate Full of Yum — Recipes from Asha’s Kitchen" />
+  <meta property="og:description" content="Find thoughtful recipes and stories from Asha’s kitchen." />
   <meta property="og:url" content={frontCanonical} />
   {#if socialImage}<meta property="og:image" content={socialImage} />{/if}
   <meta name="twitter:card" content={socialImage ? 'summary_large_image' : 'summary'} />
 </svelte:head>
 
 <main id="main">
-  <section class="hero wrap" class:hero-without-image={!data.featured?.image}>
+  {#if contentState === 'loading'}
+    <p class="load-error wrap" role="status">Loading recipes and stories…</p>
+  {:else if contentState === 'unavailable'}
+    <p class="load-error wrap" role="alert">WordPress content is unavailable right now. <button type="button" onclick={() => location.reload()}>Try again</button></p>
+  {/if}
+  <section class="hero wrap" class:hero-without-image={!home.featured?.image}>
     <div class="hero-copy">
       <p class="eyebrow">A home for good food</p>
       <h1>Make yourself<br />at home.</h1>
       <p>Thoughtful recipes, real-life cooking, and stories from Asha’s kitchen.</p>
       <a class="primary" href="{base}/recipes/">Find something to cook <span aria-hidden="true">↗</span></a>
     </div>
-    {#if data.featured?.image}
+    {#if home.featured?.image}
       <div class="hero-visual">
-        <a class="hero-image" href="{base}{data.featured.path}" aria-label={`Read ${data.featured.title}`}>
-          <img src={data.featured.image.src} alt={data.featured.image.alt} width={data.featured.image.width} height={data.featured.image.height} fetchpriority="high" />
+        <a class="hero-image" href="{base}{home.featured.path}" aria-label={`Read ${home.featured.title}`}>
+          <img src={home.featured.image.src} alt={home.featured.image.alt} width={home.featured.image.width} height={home.featured.image.height} fetchpriority="high" />
         </a>
         <div class="scribble" aria-hidden="true">made for<br />real life</div>
-        <a class="photo-note" href="{base}{data.featured.path}">
+        <a class="photo-note" href="{base}{home.featured.path}">
           <span>FRESH FROM THE KITCHEN</span>
-          <h2>{data.featured.title}<b aria-hidden="true">↗</b></h2>
+          <h2>{home.featured.title}<b aria-hidden="true">↗</b></h2>
         </a>
       </div>
     {/if}
   </section>
-  {#if data.categories.length}
+  {#if home.categories.length}
     <nav class="browse wrap" aria-label="Browse recipe categories">
       <p>What are you craving?</p>
-      <div class="chips">{#each data.categories as category (category.id)}<a class="chip" href="{base}{category.path}">{category.name}<span aria-hidden="true">↗</span></a>{/each}</div>
+      <div class="chips">{#each home.categories as category (category.id)}<a class="chip" href="{base}{category.path}">{category.name}<span aria-hidden="true">↗</span></a>{/each}</div>
     </nav>
   {/if}
-  {#if data.recipes.length}
+  {#if home.recipes.length}
     <section class="recipe-section wrap" aria-labelledby="recipes-title">
       <div class="section-head">
         <div><p class="eyebrow">FROM THE RECIPE COLLECTION</p><h2 id="recipes-title">Good things to cook.</h2><a class="text-link" href="{base}/recipes/">Explore all recipes &amp; articles <span aria-hidden="true">↗</span></a></div>
         <a class="all-link" href="{base}/recipes/">Browse all recipes <span aria-hidden="true">↗</span></a>
       </div>
-      <div class="grid">{#each data.recipes as recipe (recipe.post_id)}
+      <div class="grid">{#each home.recipes as recipe (recipe.post_id)}
         <article class="card">
           <a href="{base}{recipe.path}" class="card-link">
             {#if recipe.image}<img class="card-image" src={recipe.image.src} alt={recipe.image.alt} width={recipe.image.width} height={recipe.image.height} loading="lazy" />{/if}
@@ -70,33 +91,34 @@
       {/each}</div>
     </section>
   {/if}
-  {#if data.balancedBitesArticle}
+  {#if home.balancedBitesArticle}
     <section class="feature wrap" aria-labelledby="balanced-bites-title">
-      {#if data.balancedBitesArticle.image}<a class="feature-image" href="{base}{data.balancedBitesArticle.path}" aria-label={`Read ${data.balancedBitesArticle.title}`}><img src={data.balancedBitesArticle.image.src} alt={data.balancedBitesArticle.image.alt} width={data.balancedBitesArticle.image.width} height={data.balancedBitesArticle.image.height} loading="lazy" /></a>{/if}
+      {#if home.balancedBitesArticle.image}<a class="feature-image" href="{base}{home.balancedBitesArticle.path}" aria-label={`Read ${home.balancedBitesArticle.title}`}><img src={home.balancedBitesArticle.image.src} alt={home.balancedBitesArticle.image.alt} width={home.balancedBitesArticle.image.width} height={home.balancedBitesArticle.image.height} loading="lazy" /></a>{/if}
       <div class="feature-copy">
         <p class="eyebrow">BALANCED BITES</p>
-        <h2 id="balanced-bites-title"><a href="{base}{data.balancedBitesArticle.path}">{data.balancedBitesArticle.title}</a></h2>
-        {#if data.balancedBitesArticle.excerpt}<p>{data.balancedBitesArticle.excerpt}</p>{/if}
-        <a class="text-link" href="{base}{data.balancedBitesArticle.path}">Read the story <span aria-hidden="true">↗</span></a>
-        {#if data.balancedBitesCategory}<a class="category-link" href="{base}{data.balancedBitesCategory.path}">Explore Balanced Bites <span aria-hidden="true">↗</span></a>{/if}
+        <h2 id="balanced-bites-title"><a href="{base}{home.balancedBitesArticle.path}">{home.balancedBitesArticle.title}</a></h2>
+        {#if home.balancedBitesArticle.excerpt}<p>{home.balancedBitesArticle.excerpt}</p>{/if}
+        <a class="text-link" href="{base}{home.balancedBitesArticle.path}">Read the story <span aria-hidden="true">↗</span></a>
+        {#if home.balancedBitesCategory}<a class="category-link" href="{base}{home.balancedBitesCategory.path}">Explore Balanced Bites <span aria-hidden="true">↗</span></a>{/if}
       </div>
     </section>
   {/if}
-  {#if data.stories.length}
+  {#if home.stories.length}
     <section class="stories wrap" aria-labelledby="stories-title">
       <div class="section-head"><div><p class="eyebrow">BEYOND THE PLATE</p><h2 id="stories-title">Good things to read.</h2></div></div>
-      <div class="story-grid">{#each data.stories as story (story.post_id)}<a class="story-card" href="{base}{story.path}"><h3>{story.title}</h3><span aria-hidden="true">↗</span></a>{/each}</div>
+      <div class="story-grid">{#each home.stories as story (story.post_id)}<a class="story-card" href="{base}{story.path}"><h3>{story.title}</h3><span aria-hidden="true">↗</span></a>{/each}</div>
     </section>
   {/if}
 </main>
 
 <style>
+  .load-error { padding-block: 1rem; color: var(--muted); }
+  .load-error button { border: 0; background: transparent; color: var(--forest); text-decoration: underline; cursor: pointer; }
   .wrap { max-width: 1440px; margin-inline: auto; padding-inline: 5.5%; }
   .hero { display: grid; grid-template-columns: 1fr 1fr; gap: 7%; padding-block: 64px 55px; align-items: center; }
   .hero-copy { min-width: 0; }
   .eyebrow { margin: 0; color: var(--muted); font-size: 10px; letter-spacing: 2px; text-transform: uppercase; font-weight: bold; }
   .hero h1 { margin: 25px 0; font: normal clamp(55px, 6.1vw, 88px)/1.03 var(--font-display); letter-spacing: -4px; }
-  .hero h1 em { color: #75866b; font-weight: normal; }
   .hero-copy > p:not(.eyebrow) { max-width: 340px; color: var(--muted); font-size: 15px; line-height: 1.8; }
   .primary { display: inline-flex; align-items: center; gap: 34px; margin-top: 20px; padding: 17px 24px; border-radius: 30px; background: var(--forest); color: white; font-size: 12px; }
   .hero-visual { position: relative; padding-bottom: 22px; }

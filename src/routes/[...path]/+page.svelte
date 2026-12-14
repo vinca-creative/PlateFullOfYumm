@@ -5,40 +5,83 @@
   import RecipeCard from '#lib/components/RecipeCard.svelte';
   import CommentSnapshot from '#lib/components/CommentSnapshot.svelte';
   import type { PageData } from './$types';
-  let { data }: { data: PageData } = $props();
-  const item = $derived(data.item);
+  let { data: routeData }: { data: PageData } = $props();
+  type Content = Awaited<PageData['content']>;
+  type ViewContent = Omit<Content, 'loadState'> & { loadState: Content['loadState'] | 'loading' };
+  let pageData = $state<ViewContent>({
+    loadState: 'loading',
+    item: null,
+    category: null,
+    categoryItems: [],
+    segments: [],
+    schemas: [],
+    canonical: `${publicConfig.siteOrigin}${base}/`,
+    seo: null,
+    commentsState: 'ready',
+    dataComplete: true
+  });
+  $effect(() => {
+    let active = true;
+    void routeData.content.then((result) => { if (active) pageData = result; });
+    return () => { active = false; };
+  });
+  const item = $derived(pageData.item);
+  const isTaxonomyPath = $derived(routeData.path.startsWith('/category/') || routeData.path.startsWith('/tag/'));
+  const loadingTaxonomyTitle = $derived(routeData.path.startsWith('/tag/') ? 'Tag' : 'Category');
   const adPlacements = $derived(item && isArticleAdEligible(item)
-    ? selectAdPlacements(data.segments, publicConfig.adsEnabled, Boolean(item.recipe))
+    ? selectAdPlacements(pageData.segments, publicConfig.adsEnabled, Boolean(item.recipe))
     : []);
   function adAfter(index: number, slot: 'first' | 'second') {
     return adPlacements.some((placement) => placement.afterSegment === index && placement.slot === slot);
   }
-  const title = $derived(data.seo?.title ?? `${data.category?.name} | Plate Full of Yum`);
-  const description = $derived(data.seo?.description ?? data.category?.description ?? `Browse ${data.category?.name} from Asha's kitchen.`);
-  const socialImage = $derived(data.seo?.og_image ?? item?.image?.src ?? data.categoryItems.find((entry) => entry.image)?.image?.src ?? null);
+  const title = $derived(pageData.seo?.title ?? (pageData.category ? `${pageData.category.name} | Plate Full of Yum` : item ? `${item.title} | Plate Full of Yum` : isTaxonomyPath && pageData.loadState === 'loading' ? `${loadingTaxonomyTitle} | Plate Full of Yum` : pageData.loadState === 'not-found' ? 'Page not found | Plate Full of Yum' : 'Content unavailable | Plate Full of Yum'));
+  const description = $derived(pageData.seo?.description ?? pageData.category?.description ?? item?.excerpt ?? (pageData.loadState === 'ready' ? `Browse ${pageData.category?.name ?? 'recipes'} from Asha's kitchen.` : ''));
+  const socialImage = $derived(pageData.seo?.og_image ?? item?.image?.src ?? pageData.categoryItems.find((entry) => entry.image)?.image?.src ?? null);
 </script>
 
 <svelte:head>
   <title>{title}</title>
   <meta name="description" content={description} />
-  <link rel="canonical" href={data.canonical} />
-  <meta name="robots" content={data.seo?.robots ?? 'index,follow'} />
-  <meta property="og:title" content={data.seo?.og_title ?? title} />
-  <meta property="og:description" content={data.seo?.og_description ?? description} />
-  <meta property="og:url" content={data.canonical} />
+  <link rel="canonical" href={pageData.canonical} />
+  <meta name="robots" content={pageData.loadState === 'ready' ? pageData.seo?.robots ?? 'index,follow' : 'noindex,nofollow'} />
+  <meta property="og:title" content={pageData.seo?.og_title ?? title} />
+  <meta property="og:description" content={pageData.seo?.og_description ?? description} />
+  <meta property="og:url" content={pageData.canonical} />
   {#if socialImage}<meta property="og:image" content={socialImage} />{/if}
   <meta name="twitter:card" content={socialImage ? 'summary_large_image' : 'summary'} />
-  {@html data.schemas.map((schema) => `<script type="application/ld+json">${schema}</script>`).join('')}
+  {@html pageData.schemas.map((schema) => `<script type="application/ld+json">${schema}</script>`).join('')}
 </svelte:head>
 
-{#if data.category}
+{#if pageData.loadState === 'loading'}
+  <main id="main" class="wrap listing" aria-busy="true">
+    {#if isTaxonomyPath}
+      <section class="page-intro"><p class="eyebrow">{loadingTaxonomyTitle}</p><h1>{loadingTaxonomyTitle}</h1><p>Browse published recipes and stories.</p></section>
+    {:else}
+      <section class="page-intro"><p class="eyebrow">Plate Full of Yum</p><h1>Loading page</h1></section>
+    {/if}
+    <p role="status">Loading content…</p>
+  </main>
+{:else if pageData.loadState === 'unavailable'}
+  <main id="main" class="wrap listing" aria-labelledby="load-error-title">
+    <h1 id="load-error-title">Content is temporarily unavailable.</h1>
+    <p>WordPress could not provide this page. Try again in a moment.</p>
+    <button class="retry" type="button" onclick={() => location.reload()}>Try again</button>
+  </main>
+{:else if pageData.loadState === 'not-found'}
+  <main id="main" class="wrap listing" aria-labelledby="not-found-title">
+    <h1 id="not-found-title">We couldn’t find that page.</h1>
+    <p>The address may have changed, or the content is no longer public.</p>
+    <a href="{base}/">Return home</a>
+  </main>
+{:else if pageData.category}
   <main id="main" class="listing wrap">
-    <section class="page-intro"><p class="eyebrow">From the archives</p><h1>{data.category.name}</h1><p>{data.category.description || `Recipes and stories in ${data.category.name.toLowerCase()}.`}</p></section>
-    <div class="category-grid">{#each data.categoryItems as entry (entry.post_id)}<a class="category-card" href="{base}{entry.path}">
+    {#if !pageData.dataComplete}<p class="load-notice" role="status">Some published items here are unavailable; the list may be incomplete.</p>{/if}
+    <section class="page-intro"><p class="eyebrow">Category</p><h1>{pageData.category.name}</h1><p>{pageData.category.description || `Recipes and stories in ${pageData.category.name.toLowerCase()}.`}</p></section>
+    <div class="category-grid">{#each pageData.categoryItems as entry (entry.post_id)}<a class="category-card" href="{base}{entry.path}">
       {#if entry.image}<img src={entry.image.src} alt={entry.image.alt} width={entry.image.width} height={entry.image.height} loading="lazy" />{/if}
       <div><p class="eyebrow">{entry.kind === 'recipe' ? 'Recipe' : 'Story'}</p><h2>{entry.title}</h2>{#if entry.excerpt}<p>{entry.excerpt}</p>{/if}</div>
     </a>{/each}</div>
-    {#if data.categoryItems.length === 0}<p>No published items are currently filed here.</p>{/if}
+    {#if pageData.categoryItems.length === 0}<p>No published items are currently filed here.</p>{/if}
   </main>
 {:else if item}
   <main id="main" class="article wrap">
@@ -58,17 +101,18 @@
         {#if item.image}<figure class="hero-figure"><img class="hero-image" src={item.image.src} srcset={item.image.variants.map((variant) => `${variant.src} ${variant.width}w`).join(', ')} sizes="(max-width: 760px) 100vw, 68rem" alt={item.image.alt} width={item.image.width} height={item.image.height} fetchpriority="high" /><figcaption>{item.image.alt}</figcaption></figure>{/if}
       </header>
       <div class="article-layout">
-        <div class="editorial-body prose">{#each data.segments as segment, index (`${index}-${segment.card}`)}{#if segment.card && item.recipe}<RecipeCard recipe={item.recipe} postId={item.post_id} cardId={item.card_id} canonicalUrl={item.seo.canonical} />{:else if segment.html}{@html segment.html}{/if}{#if adAfter(index, 'first')}<AdSlot slot={publicConfig.ads.firstSlot} />{/if}{#if adAfter(index, 'second') && publicConfig.ads.secondSlot}<AdSlot slot={publicConfig.ads.secondSlot} />{/if}{/each}</div>
+        <div class="editorial-body prose">{#each pageData.segments as segment, index (`${index}-${segment.card}`)}{#if segment.card && item.recipe}<RecipeCard recipe={item.recipe} postId={item.post_id} cardId={item.card_id} canonicalUrl={item.seo.canonical} />{:else if segment.html}{@html segment.html}{/if}{#if adAfter(index, 'first')}<AdSlot slot={publicConfig.ads.firstSlot} />{/if}{#if adAfter(index, 'second') && publicConfig.ads.secondSlot}<AdSlot slot={publicConfig.ads.secondSlot} />{/if}{/each}</div>
         {#if item.kind !== 'page'}<aside class="author-box side-note" aria-label="About the author"><p class="eyebrow">A note from the kitchen</p><h2>{item.author.name}</h2><p>Thanks for cooking along. Find more recipes and stories on <a href="{base}/recipes/">Plate Full of Yum</a>.</p></aside>{/if}
       </div>
-      {#if item.kind !== 'page' || (item.comments_count ?? 0) > 0 || (item.comments?.length ?? 0) > 0}
-        {#key item.post_id}<CommentSnapshot comments={item.comments} count={item.comments_count} />{/key}
+      {#if item.comments_open || item.kind !== 'page' || (item.comments_count ?? 0) > 0 || (item.comments?.length ?? 0) > 0}
+        {#key item.post_id}<CommentSnapshot comments={item.comments} count={item.comments_count} state={pageData.commentsState} />{/key}
       {/if}
     </article>
   </main>
 {/if}
 
 <style>
+  .retry { min-height: 2.75rem; padding: .5rem 1rem; border: 1px solid var(--sage); border-radius: 2rem; background: transparent; color: var(--forest); cursor: pointer; }
   .wrap { max-width: 1440px; margin: 0 auto; padding: 0 5.5%; }
   .article { padding-bottom: 3rem; }
   article { width: 100%; margin: auto; }

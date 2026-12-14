@@ -1,6 +1,6 @@
 # Plate Full of Yum
 
-Static SvelteKit frontend for Plate Full of Yum, with WordPress as the source of recipes, articles, media, and comments. The snapshot-backed frontend is implemented; complete launch acceptance still requires a complete validated WordPress snapshot and owner-approved licensed font/brand assets.
+Static SvelteKit frontend for Plate Full of Yum. WordPress is the source of recipes, articles, media, and comments; the browser reads public WordPress REST endpoints at runtime. This is a client-rendered SPA: it does not generate one HTML file per post and does not require a content snapshot to build.
 
 ## Stack and local development
 
@@ -11,68 +11,46 @@ npm ci
 npm run check
 npm run test:content
 npm run check:php
-```
-
-`npm run dev`, `npm run build`, and `npm run preview` require a complete validated snapshot. Create it after configuring the WordPress source below; there is no fixture or empty-site fallback.
-
-Copy `.env.example` to `.env` for public origins, the optional public Turnstile site key, and `PFOY_WORDPRESS_API_ROOT`. `VITE_` values are browser-visible; only the public Turnstile site key belongs there. `VITE_PUBLIC_SITE_ORIGIN` must be an HTTP(S) origin without a path; a trailing slash is normalized away. The site key must match the Cloudflare Turnstile widget configured for the frontend hostname. Without it, comment submission is disabled. WordPress verifies the challenge using server-only secrets documented in the plugin README; deployment secrets must never use a `VITE_` prefix. Local development intentionally disables comment submissions.
-
-## WordPress content source
-
-The public API root is `https://platefullofyum.com/wp-json/`. Its `wp/v2` routes provide published posts, pages, embedded authors, taxonomy and media; Create's `mv-create/v1/creations/{id}` route provides recipe cards. The production API root does not expose `pfoy/v1`. Public reads require no WordPress login.
-
-The importer does not require the helper plugin: cardless published WordPress posts are treated as editorial articles, while a post containing a Create marker is a recipe only when the public Create API returns `type=recipe` and the card links back to that same post. An embedded but unavailable, invalid, or mismatched Create card blocks export rather than being downgraded. Any exceptional cardless recipes must be corrected at the source.
-
-Set `PFOY_WORDPRESS_API_ROOT` in `.env` to the trailing-slash WordPress REST root, and create the snapshot before building:
-
-```sh
-npm run content:snapshot
-```
-
-If Node's built-in `fetch` times out while `curl` reaches the same API, check DNS and network-family reachability. On a network where IPv6 is unavailable and DNS returns IPv4 first, retry with `NODE_OPTIONS=--no-network-family-autoselection npm run content:snapshot`. This disables address-family fallback; use it only for that network condition.
-
-The importer retrieves public posts/pages, approved comments, media and taxonomy through WordPress core REST, and linked recipe cards through Create's public REST API. Optional SEO metadata comes from public REST fields when available and falls back to the canonical public page head. Once REST and head retrieval confirm a field is unset, defaults are the visible title, public excerpt (which may be empty), normalized permalink, `index,follow`, Open Graph title/description falling back to those resolved title/description values, and a null Open Graph image. The importer does not invent body/author text or images; failure to retrieve the canonical page head remains an error. It requires no authenticated link, helper-plugin read route, `pfoy_content_kind`, or `pfoy_seo`. Retrieval is uncached, checks a second complete source pass, sanitizes article HTML, and atomically writes the ignored `content-snapshot/snapshot.json`. The helper plugin remains relevant for guest comment submissions and the optional publication revision/dispatch/ack lifecycle; installing it is not required just to pull public content. Frontend prerendering requires the validated snapshot.
-
-An empty REST title may be recovered from a nonempty `<title>` in the public canonical page; if neither exists, import fails with the affected post ID.
-
-## Build and preview
-
-After `npm run content:snapshot` succeeds:
-
-```sh
 npm run dev
 npm run build
 npm run preview
 ```
 
-The adapter writes static files to `build/`. `build/404.html` is the designed not-found page for hosts configured to serve it with HTTP 404; Workers Static Assets uses `not_found_handling: "404-page"`. No SPA fallback is configured.
+Copy `.env.example` to `.env`. `VITE_` values are public and browser-visible. `VITE_WORDPRESS_API_ROOT` is the public trailing-slash WordPress REST root; no WordPress login is used. `VITE_CMS_ORIGIN` is the public media/CMS origin, and `VITE_PUBLIC_SITE_ORIGIN` must be an HTTP(S) origin without a path. Never put credentials in `VITE_` values.
 
-Before deployment, the workflow audits each host-specific `build/` against its validated `content-snapshot/snapshot.json`. The audit checks snapshot completeness/private projection fields, every expected content/category/utility route, required search/feed/sitemap/404 outputs, local references, and high-confidence credential patterns. It writes a revision-bound route/file/asset manifest outside `build/` and retains both host manifests with the production release artifact. Cloudflare Workers Static Assets and Pages Free each allow at most 20,000 files per site/Worker version and 25 MiB per file; the audit enforces both limits. Cloudflare documents [Workers Static Assets billing and limits](https://developers.cloudflare.com/workers/static-assets/billing-and-limitations/) and [Pages limits](https://developers.cloudflare.com/pages/platform/limits/). GitHub Actions allowance depends on repository visibility and owner billing settings; check current account limits and configure spending controls before deployment.
+The static host serves the application shell and JavaScript/CSS assets. Page content requires JavaScript and a reachable WordPress REST API. Unknown deep links use the host's SPA fallback; status codes differ by host (Cloudflare can return the shell with HTTP 200; GitHub Pages custom 404 responses remain HTTP 404).
 
-  
-## Static frontend content contract
+## WordPress content source
 
-The site reads only the generated snapshot at prerender time. Recipe/article permalinks and linked category/tag archives are explicitly enumerated from those validated records; `/recipes/` and the home page are generated from that same set. A missing or corrupt snapshot is a build error, not an empty site. WordPress media URLs and responsive variants remain the source URLs.
+The browser reads published posts, pages, media, authors, and taxonomy from WordPress core REST under `wp/v2`; linked recipe cards come from Create's `mv-create/v1/creations/{id}` route. Public reads require no WordPress login. Create cards must declare `type=recipe` and link to the same public post; invalid or unavailable cards are errors, not editorial articles. Cardless posts are articles. HTML is sanitized before rendering, and the browser never fetches public page HTML for SEO fallback.
 
-Available editor-controlled data includes public path and post ID, recipe/article/page kind, title, excerpt, sanitized authored body HTML, publication/modification dates, author display name, category/tag terms and public paths, featured image URL/alt/dimensions/variants, authored SEO/social title/description/canonical/robots/image, and (for recipe cards) original ingredient strings and grouping, instruction order/anchors, notes, supplied time/yield values, optional source-backed nutrition, and optional aggregate rating/count. The frontend does not infer or convert quantities, servings, nutrition, ratings, or dietary labels.
+WordPress remains the editor, media library, recipe source, and comment moderator. REST/CORS must permit the exact configured public frontend origin for core REST, Create, and the approved-comments route. Public API reads do not make drafts or administrative data available, and browser configuration must never contain WordPress or challenge-service secrets. The current frontend displays approved comments; guest submissions are not included in this migration.
 
-Rendered recipe cards replace only the validated Create marker at its authored location. Article and recipe JSON-LD are built only from the snapshot; Recipe ratings/nutrition are omitted when absent. Sitemap entries honor each content record's `noindex` directive; the front page follows its own robots directive, while category/tag archives remain listed when their posts are noindex. The RSS feed and browser search index contain only records present in the public snapshot.
+Before a domain cutover, keep WordPress reachable at a dedicated CMS origin (for example, `https://cms.example.com`) or configure a same-origin reverse proxy for REST, media, comments, sitemap, and feed requests. Point `VITE_CMS_ORIGIN` and `VITE_WORDPRESS_API_ROOT` at that reachable source. The SPA fallback must not intercept WordPress endpoints.
+Local verification loaded core REST and Create data from the static preview origin. Production-origin CORS and host behavior remain unverified. The public approved-comments endpoint returned HTTP 404 during implementation, so its route and CORS are not verified. The WordPress plugin now rewrites Core/Yoast post/page sitemap entries and RSS item links to `PFOY_PUBLIC_ORIGIN`, and excludes Yoast noindex posts/pages. Actual WordPress XML/feed responses and production configuration remain unverified; validate them on the configured CMS origin before a domain cutover.
 
-### Design and manual accessibility review
+Initial HTML is only the SPA shell. Per-post text, metadata, Open Graph tags, and Recipe JSON-LD are added after client-side loading; crawlers and social preview bots that do not execute JavaScript may not see them. WordPress-owned sitemap and RSS endpoints remain available without JavaScript and are configured to publish frontend permalink URLs while excluding nonpublic and Yoast noindex content. Verify the actual XML/feed paths and records on the configured WordPress host; client-rendered metadata does not replace initial-response SEO or guarantee crawler/social-preview rendering. Runtime page loading does not create static per-post output, and publishing content does not require a frontend rebuild.
 
-The Svelte site imports the shared visual system from `template/website/assets/theme.css` and `pages.css`; its existing home, article/category, search, and recipe components render snapshot-backed content into prerendered HTML under `build/`. The global shell and masthead use the template’s sage/forest palette, responsive spacing, and typography. Inter and Fraunces are self-hosted from pinned SIL Open Font License packages, with their license notices at `static/fonts/OFL-1.1.txt`; approved brand artwork is not present. Structured recipe cards retain ingredient checkboxes and print support and add the template’s client-side cooking-view toggle. The standalone template HTML and `pages.js` are not published as a second content source.
+## Frontend content contract
 
-Local browser review at 320px, 390px, 768px, and 1440px confirmed no horizontal overflow; Inter/Fraunces loaded from local assets; sampled foreground/background contrast ranged from 4.67:1 to 11.78:1; the skip link had a visible focus ring; and all 20 mobile navigation/category links closed both menus after selection. No live-host review is claimed. Before launch, still review heading/landmark order, keyboard-only search/checkbox operation, 200% zoom, reduced motion, image alternatives, no-JavaScript recipe access, and browser printing of a long recipe (complete steps/notes, no navigation or clipped content).
+The runtime public projection includes post ID/path/kind, title, excerpt, sanitized authored body, dates, author, category/tag terms, image variants and alt text, authored SEO/social fields, and linked Create recipe values: ingredient text/groups, instruction order/anchors, notes, supplied time/yield, optional source-backed nutrition, and optional aggregate rating. The app does not infer quantities, servings, nutrition, ratings, or dietary labels. The recipe card replaces only the validated Create marker in authored body order.
+
+## Design and manual accessibility review
+
+The Svelte site imports the shared visual system from `template/website/assets/theme.css` and `pages.css`. Inter and Fraunces are self-hosted from pinned SIL Open Font License packages, with their license notices at `static/fonts/OFL-1.1.txt`; approved brand artwork is not present. Recipe controls retain ingredient checkboxes, print support, and the cooking-view toggle. The standalone template HTML and `pages.js` are not published as a second content source.
+
+Runtime content requires JavaScript. Continue to review heading/landmark order, keyboard-only search/checkbox operation, 200% zoom, reduced motion, image alternatives, and browser printing of a long recipe (complete steps/notes, no navigation or clipped content). Hosted CORS, page status, and crawler behavior must be verified on the actual configured host; local checks do not establish those external properties.
 
 ## Free-hosting constraints
 
-`.github/workflows/validate.yml` runs pull-request and `main` checks with read-only repository permissions, no Cloudflare credential, and no public preview. `.github/workflows/deploy.yml` runs only on `main` pushes and manual dispatches; it retrieves a fresh complete public WordPress snapshot without WordPress credentials or publication hooks. Non-canceling concurrency serializes the full build and ordered releases. A manual rebuild must target `main`.
+`.github/workflows/validate.yml` runs pull-request and `main` checks with read-only repository permissions, no Cloudflare credential, and no public preview. `.github/workflows/deploy.yml` builds and deploys the static application shell; it does not retrieve WordPress content or require WordPress write access. Non-canceling concurrency serializes code releases. A manual rebuild must target `main`.
 
-The release workflow builds a GitHub Pages development artifact using the repository base path and Pages origin, then builds the production-root artifact from the same validated snapshot. GitHub Pages deployment must succeed before the production artifact is sent to Cloudflare. The two host-specific outputs differ only where their URL bases and canonical origins require it; production deployment always uses the production artifact created by that run, never a stale artifact or snapshot. No `dev` branch deployment, `repository_dispatch`, WordPress acknowledgement, or WordPress write access is part of this release path.
+The release workflow builds a GitHub Pages development artifact using the repository base path and a production-root artifact for Cloudflare. GitHub Pages deployment must succeed before the production artifact is sent to Cloudflare. Content changes are fetched by browsers at runtime and do not require app deployment. No `repository_dispatch`, WordPress acknowledgement, or WordPress write access is part of this release path.
 
 Enable GitHub Pages with **GitHub Actions** as its source. Set repository Actions variables:
 
-- `PFOY_WORDPRESS_API_ROOT`: the public WordPress REST API root ending in `/wp-json/`.
+- `PFOY_WORDPRESS_API_ROOT`: public WordPress REST API root ending in `/wp-json/`; the build exposes it as `VITE_WORDPRESS_API_ROOT`, so it must contain no credentials.
+- `PFOY_WORDPRESS_SITEMAP_PATH`: optional WordPress sitemap path on the CMS origin; defaults to `/wp-sitemap.xml` (set the SEO plugin's path if different).
 - `PFOY_CMS_ORIGIN`: the WordPress/media HTTP(S) origin without a path.
 - `PFOY_PUBLIC_SITE_ORIGIN`: the owner-configured public HTTP(S) origin without a path. For Cloudflare Pages Direct Upload it may be the exact Cloudflare-assigned `<subdomain>.pages.dev` host for the selected Pages project before a custom domain is attached; attaching/configuring a custom domain is independent and may happen later. Do not use an arbitrary Pages host.
 - `CLOUDFLARE_ACCOUNT_ID`: the owner-provided Cloudflare account identifier.
@@ -83,19 +61,18 @@ Store `CLOUDFLARE_API_TOKEN` only as a GitHub Actions secret in the protected `p
 
 Create GitHub Actions environments named `dev` and `prod`; `deploy-dev` uses Pages-only permissions, while Cloudflare secrets are scoped to the protected `prod` environment. Enable GitHub Pages with **GitHub Actions** as its source. Restrict repository and environment administration to release operators.
 
-The Cloudflare Workers Static Assets configuration serves the generated `build/` files directly, returns the generated 404 page with a real not-found status, and disables Workers.dev and preview URLs. Generated `_headers` revalidates HTML and other non-fingerprinted files; fingerprinted SvelteKit assets receive long immutable caching. No service worker or offline HTML cache is used. The generated `_redirects` file maps only legacy `/wp-content/uploads/*` requests to the matching path at `PFOY_CMS_ORIGIN` when its origin differs from the public origin; it does not redirect frontend routes. Both Workers Static Assets and Pages Direct Upload use the same production-root artifact and generated host files.
+The Cloudflare Workers Static Assets configuration serves the generated `build/` files directly and uses the SPA shell for unknown frontend routes; those fallback responses are not guaranteed to be real HTTP 404s. Workers.dev and preview URLs remain disabled. Generated `_headers` revalidates HTML and other non-fingerprinted files; fingerprinted SvelteKit assets receive long immutable caching. No service worker or offline HTML cache is used. The generated `_redirects` file maps only legacy `/wp-content/uploads/*` requests to the matching path at `PFOY_CMS_ORIGIN` when its origin differs from the public origin; it does not redirect frontend routes. Both Workers Static Assets and Pages Direct Upload use the same production-root artifact and generated host files.
 
 The Pages Direct Upload path is a manual fallback selected with `PFOY_DEPLOYMENT_TARGET=pages`, not automatic failover. Before selecting it, an operator must confirm the Pages project has `main` as its production branch, the configured origin is either the exact Cloudflare-assigned `<subdomain>.pages.dev` host associated with that project or an active custom domain for the project, and all preview/historical deployment URLs are protected from public access (for example with Cloudflare Access). A Pages-assigned project host can be used before attaching a custom domain; custom-domain setup is independent and may be done later. The workflow checks the configured branch and that the origin matches the project's assigned subdomain or an active domain, but cannot verify Access policy or historical preview protection. Do not upload public content unless those controls are verified in the account. Pages remains unaccepted until a disposable Pages environment demonstrates route publishing/removal, real 404s, legacy media redirects, cache behavior, and preview protection.
 
 A quota, build, Pages, configuration, or Cloudflare failure must be visible in Actions and must not silently substitute another provider. A pre-release failure leaves the current production release active. The post-upload smoke check requests only the configured home page and requires a successful response with a nonempty body; it does not inspect page content or verify routes, assets, or removals. A failure may have changed production; inspect the run and verify the configured public origin rather than assuming rollback.
 
-The Cloudflare account, Workers environment/route, optional Pages project, domains, credentials and GitHub settings are owner-controlled and are not configured here. The configured public origin must reach the selected production host for the home-page smoke check to pass. Keep Workers.dev and public preview URLs disabled. For rollback, revert the faulty code on `main` and run the normal manual workflow; it rebuilds from current public WordPress content, preserving current editorial state rather than replaying an older artifact. Then verify the live routes and removed-page 404s.
+The Cloudflare account, Workers environment/route, optional Pages project, domains, credentials and GitHub settings are owner-controlled and are not configured here. The configured public origin must reach the selected production host for the home-page smoke check to pass. Keep Workers.dev and public preview URLs disabled. For rollback, revert faulty frontend code on `main` and run the normal manual workflow. WordPress content remains current and is fetched by browsers at runtime. Verify the deployed shell, deep links, and API access.
 
-Record each authorized release or recovery's UTC time, workflow/run ID and attempt, checked-out commit, target, content revision, build/release outcome, failed step, whether upload was attempted/completed, recovery action, and observed public URL/404 checks. Do not record credentials. A successful complete deployment removes absent pages from the new artifact; it cannot retract copies already held by browsers, proxies, search engines, archives, or third parties, and WordPress media URLs are separate.
+Record each authorized release or recovery's UTC time, workflow/run ID and attempt, checked-out commit, target, build/release outcome, failed step, whether upload was attempted/completed, recovery action, and observed public URL/fallback checks. Do not record credentials. Content removals take effect in WordPress immediately, subject to upstream and browser/CDN caching; they cannot retract copies already held by readers, search engines, archives, or third parties.
 
-After the owner configures and verifies the public domain in Google Search Console, submit the generated `/sitemap.xml` and monitor indexing and crawl errors. For removals, verify the live route returns 404 and the URL is absent from the new sitemap; request temporary search-result removal through the owner-controlled Search Console account when needed. A static release cannot erase browser, proxy, search, archive, or third-party copies.
+After the owner configures and verifies the public domain in Google Search Console, submit the WordPress-owned sitemap configured to list frontend URLs and monitor indexing/crawl errors. A static SPA cannot guarantee per-route HTTP 404 status or complete initial HTML for crawler indexing; use Search Console removal tools for urgent search-result removals.
 
-As of 2026-11-02, GitHub CLI access and the main-branch GitHub Pages deployment were verified; the Pages build serves project-base assets and links, `/search.json`, and real 404s. The protected `prod` `CLOUDFLARE_API_TOKEN` secret and Cloudflare account ID repository variable are present. However, the configured public origin is a Cloudflare Pages deployment (`4b5f982f.platefullofyum.pages.dev`) that serves a Smoke Article and canonicalizes to `platefullofyum.com`; it is not verified as the Workers production host. The production target/route, Pages fallback project protections, and billing controls remain unverified. The current remote `main` workflow is older than the local uncommitted workflow and includes WordPress acknowledgement callbacks; the current local release code has not been deployed. Node-based full snapshot retrieval also fails in this workspace. Do not approve the existing stale production run.
 
 
 ### Advertising and consent (disabled by default)
@@ -111,4 +88,4 @@ Only configured manual slots are eligible, on recipe/article content with substa
 
 The static `/ads.txt` asset is generated only for an enabled build from the validated seller line and is plaintext; disabled builds omit it. Google's Site Kit platform linkage is not proof of an actual AdSense publisher account, site approval, CMP setup, slot ownership, legal approval, or seller authorization. Do not enable ads until the owner supplies and verifies each real value and completes account/browser acceptance. No owner account, approved privacy URL, staging or live host, or real-browser consent/ad acceptance was available; advertising remains unverified and disabled.
 
-See [`Agents.md`](Agents.md) for implementation conventions and the OpenSpec workflow. The active change is `launch-static-recipe-frontend` under `openspec/changes/`.
+See [`Agents.md`](Agents.md) for implementation conventions and the OpenSpec workflow. The SPA migration is tracked in `openspec/changes/wordpress-rest-spa/`.

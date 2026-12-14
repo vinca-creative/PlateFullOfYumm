@@ -35,3 +35,7 @@ None. The repository already has durable specifications for these capabilities.
 - Cloudflare account configuration and deployment credentials remain in GitHub secrets. No secrets enter browser bundles or generated public files.
 - Guest comment submission and live refresh, WordPress publication notifications, custom-domain cutover, and CMS migration are deferred to separate authorized work.
 - No request-time recipe SSR, draft preview service, automatic serving/unit conversion, rating submission, paid image service, or automated provider failover. Existing source-backed rating summaries remain.
++
++## Status
++
++Superseded on 2026-12-14 by `wordpress-rest-spa`. Do not sync this change's delta specs: they describe snapshot-generated per-post HTML and build-time comment snapshots, which the runtime REST SPA replaces. Six deployment and acceptance tasks remain unchecked and are retained as historical record. Production host acceptance remains separate and unverified.

@@ -7,26 +7,34 @@ Give readers an accessible, calm, photography-led recipe experience with complet
 ## Requirements
 
 ### Requirement: Complete static public pages
-Public home, category, recipe, and editorial pages SHALL deliver complete meaningful HTML without client-side data retrieval. Recipe text, ingredients, instructions, images, metadata, and the approved comment snapshot SHALL remain readable with JavaScript disabled or enhancement requests unavailable.
+The static host SHALL serve an application shell; recipe, article, home, and archive content SHALL load from WordPress REST in the browser. The app SHALL show distinct loading, empty, not-found, and retryable unavailable states and SHALL NOT imply content is present in the initial HTML.
 
-#### Scenario: No JavaScript
-- **WHEN** a reader opens a recipe with JavaScript disabled
-- **THEN** the article, complete recipe, navigation links, and approved comment snapshot are present and usable without a loading shell
+#### Scenario: JavaScript enabled
+- **WHEN** a reader opens a public content route with JavaScript enabled
+- **THEN** the app shell loads the public record and renders the validated content at the requested path
 
-#### Scenario: Enhancement failure
-- **WHEN** search or live-comment enhancement fails
-- **THEN** static article and recipe content remain available and the affected enhancement displays its own clear state
+#### Scenario: JavaScript unavailable
+- **WHEN** a reader opens a content route without JavaScript
+- **THEN** the shell explains that JavaScript is required and does not claim to contain the recipe or article
+
+#### Scenario: REST unavailable
+- **WHEN** a required WordPress request fails while a route is loading
+- **THEN** the app shows a retryable unavailable state and does not present a failed or partial response as current content
 
 ### Requirement: Preserved public routes and anchors
-The frontend SHALL preserve existing public permalink paths, trailing-slash conventions, and supported public in-page anchors. Public links and canonical URLs SHALL use the public origin. Missing or removed routes SHALL return HTTP 404, not a successful application shell.
+The frontend SHALL preserve public permalink paths, trailing-slash conventions, and supported anchors. The client SHALL distinguish a missing public record from an API failure. Static-host fallback status codes MAY differ by host and SHALL NOT be represented as a guaranteed route-level HTTP 404.
 
 #### Scenario: Existing recipe deep link
 - **WHEN** a reader requests an existing permalink with its recipe or article anchor
-- **THEN** the matching content is available at the preserved path and the anchor reaches the corresponding section
+- **THEN** the host serves the app shell and runtime resolution displays the matching content at the preserved path with the anchor available
 
 #### Scenario: Unknown or removed path
-- **WHEN** a reader requests a nonexistent path or a post removed by a successful rebuild
-- **THEN** the server returns HTTP 404 with a useful not-found page and public navigation
+- **WHEN** a requested path has no matching public record
+- **THEN** the app displays a useful not-found state without treating a host fallback response as proof that content exists
+
+#### Scenario: Static fallback status
+- **WHEN** a host serves the app shell for an unknown deep link
+- **THEN** its HTTP status limitation is documented and is not described as a true content-route 404
 
 ### Requirement: Minimalist responsive editorial layout
 The frontend SHALL present a compact masthead, warm neutral surfaces, olive accents, serif headings, readable body typography, and responsive photography. Navigation, article content, and recipe controls SHALL remain legible and operable on narrow mobile and wide desktop viewports without horizontal page scrolling.
@@ -40,19 +48,19 @@ The frontend SHALL present a compact masthead, warm neutral surfaces, olive acce
 - **THEN** the layout preserves readable text width and photography prominence without crowding the cooking content
 
 ### Requirement: Accessible cooking interactions
-Recipe pages SHALL provide a jump-to-recipe link, ingredient checkboxes, and a print action with accessible names, visible keyboard focus, and keyboard operation. Ingredient state SHALL not alter authored quantities or instructions. Pages SHALL not offer unsupported serving conversion, unit conversion, or rating-submission controls.
+Loaded recipe pages SHALL provide an accessible jump-to-recipe link, ingredient checkboxes, and print action. Ingredient state SHALL NOT change authored quantities or instructions. The static shell SHALL explain that recipe interactions require JavaScript.
 
 #### Scenario: Keyboard cooking workflow
-- **WHEN** a keyboard user follows jump-to-recipe and toggles an ingredient checkbox
-- **THEN** the recipe is reached, focus is visible, the checkbox state is conveyed accessibly, and recipe quantities remain unchanged
+- **WHEN** a keyboard user follows the jump link and toggles an ingredient checkbox on a loaded recipe
+- **THEN** the recipe is reached, focus is visible, checkbox state is conveyed accessibly, and source quantities remain unchanged
 
 #### Scenario: Existing rating summary
-- **WHEN** the source supplies a real aggregate rating
-- **THEN** the page displays that summary without presenting a new rating-submission interaction
+- **WHEN** the source supplies an aggregate rating
+- **THEN** the loaded page displays it without presenting an unsupported rating-submission interaction
 
-#### Scenario: Browser-native use without JavaScript
+#### Scenario: JavaScript unavailable
 - **WHEN** JavaScript is disabled
-- **THEN** the recipe anchor and ingredient checkboxes remain usable and browser printing remains available
+- **THEN** the shell explains the requirement and does not imply that recipe controls or printing of unavailable recipe content will work
 
 ### Requirement: Uncluttered recipe printing
 Printed recipe output SHALL include the recipe title, authored ingredients and instructions, and relevant recipe notes while excluding navigation, advertisements, interactive controls, and live comment forms. Printing SHALL preserve readable ordering and avoid clipping recipe content.
@@ -62,38 +70,42 @@ Printed recipe output SHALL include the recipe title, authored ingredients and i
 - **THEN** all ingredients, steps, and relevant notes appear in reading order without advertisements or clipped text
 
 ### Requirement: Static discovery and local search
-Home and category pages SHALL link to published public content. JavaScript-enhanced search SHALL query a public-only local index without a paid search service and expose loading, results, no-results, and failure states. Discovery SHALL exclude content removed by a successful rebuild.
+Home, category, and recipe discovery SHALL use public runtime WordPress/Create data. Search SHALL preserve title, excerpt, ingredient, and category matching and distinguish loading, results, no matches, and incomplete or failed data. Search SHALL NOT require a generated `/search.json` snapshot.
 
 #### Scenario: Matching search
-- **WHEN** a reader searches for an indexed recipe title
-- **THEN** the results link to the matching public recipe without a request-time content service
+- **WHEN** a reader searches for a title or source-backed ingredient in the complete public result set
+- **THEN** matching public recipes are linked at their preserved paths
 
 #### Scenario: Empty or unmatched search
-- **WHEN** the search query is empty or has no matches
-- **THEN** the interface distinguishes the initial search state from a completed no-results state
+- **WHEN** a complete search returns no matches
+- **THEN** the interface distinguishes completed no-results from the initial search state
 
-#### Scenario: Search unavailable
-- **WHEN** JavaScript is disabled or the local index fails to load
-- **THEN** the interface explains search availability and retains working home and category navigation
+#### Scenario: Search unavailable or incomplete
+- **WHEN** a required WordPress page or linked recipe card fails validation or cannot be fetched
+- **THEN** the interface reports incomplete/unavailable results rather than a false no-results state
 
 ### Requirement: Search and social metadata fidelity
-Public pages SHALL include their exported SEO title, description, canonical, robots, and social metadata in initial HTML. Recipe pages SHALL include source-backed Recipe structured data consistent with the visible card. Editorial articles SHALL not emit invented Recipe structured data.
+After a record loads, the browser SHALL set available title, description, canonical, robots, social metadata, and source-backed Recipe structured data consistent with visible content. The initial static document SHALL NOT claim to contain per-record metadata or schema.
 
-#### Scenario: Recipe crawler request
-- **WHEN** a crawler retrieves a recipe without executing JavaScript
-- **THEN** it receives the configured metadata and Recipe structured data matching the visible recipe, including ratings or nutrition only when supplied
+#### Scenario: Loaded recipe metadata
+- **WHEN** a recipe loads successfully
+- **THEN** the browser document receives available metadata and Recipe structured data consistent with the visible card, including ratings or nutrition only when supplied
 
-#### Scenario: Editorial article crawler request
-- **WHEN** a crawler retrieves an editorial article
-- **THEN** it receives the article's metadata without fabricated recipe properties
+#### Scenario: Loaded editorial article metadata
+- **WHEN** an editorial article loads
+- **THEN** the browser document receives its available metadata without fabricated Recipe properties
+
+#### Scenario: Static shell request
+- **WHEN** a crawler or social preview reads the shell without executing JavaScript
+- **THEN** the response is treated as a generic app shell, not per-record HTML, metadata, or Recipe structured data
 
 ### Requirement: Published discovery feeds
-The sitemap and RSS feed SHALL contain only eligible published public URLs on the public origin and reflect the current successful snapshot. Sitemap entries SHALL honor indexability directives. No draft, CMS-origin duplicate, or historical deployment URL SHALL appear in public discovery outputs.
+The sitemap and RSS feed SHALL remain reachable without browser JavaScript and SHALL contain only public frontend URLs, excluding nonpublic content and honoring indexability metadata where available. Their publication and canonical URL configuration SHALL NOT depend on a frontend content snapshot.
 
-#### Scenario: Successful removal rebuild
-- **WHEN** a public post becomes ineligible and the removal release succeeds
-- **THEN** its URL disappears from home and category listings, local search, sitemap, and RSS
+#### Scenario: Public discovery output
+- **WHEN** a crawler requests the configured WordPress-owned or otherwise static sitemap or feed
+- **THEN** it receives public frontend URLs without draft, private, CMS-duplicate, or noindex entries
 
-#### Scenario: Public noindex article
-- **WHEN** a public article has an editorial noindex directive
-- **THEN** its HTML retains that directive and its URL is excluded from the sitemap
+#### Scenario: Runtime content changes
+- **WHEN** WordPress content is published, edited, or removed
+- **THEN** crawler-facing discovery is maintained by its configured owner independently of a frontend rebuild

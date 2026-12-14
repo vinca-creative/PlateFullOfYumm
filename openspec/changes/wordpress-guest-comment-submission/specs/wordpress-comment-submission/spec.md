@@ -65,9 +65,21 @@ The frontend SHALL distinguish pending review, approved/public, validation rejec
 - **WHEN** validation fails or the browser cannot confirm the submission response
 - **THEN** the frontend preserves the draft and reports rejection or uncertainty without falsely claiming publication
 
-### Requirement: Static discussion remains available
-The approved build-time comment snapshot SHALL remain readable when JavaScript, the submission endpoint, or the anti-abuse service is unavailable. Submission failure SHALL NOT remove, corrupt, or replace approved comments in the rendered thread.
+### Requirement: Runtime approved thread remains independent from submission
+The runtime approved-comment thread SHALL remain separate from guest writes. A submission failure SHALL NOT erase comments already loaded from WordPress. If comment reading fails, the frontend SHALL show its unavailable state rather than a false empty thread or a generated snapshot. Without JavaScript, the app shell SHALL explain that content and comment interactions require JavaScript.
 
-#### Scenario: Enhancement unavailable
-- **WHEN** the submission form cannot initialize or its request fails
-- **THEN** approved static comments remain readable and the form reports that submission is unavailable
+#### Scenario: Write endpoint unavailable
+- **WHEN** the guest-write endpoint or challenge service is unavailable after approved comments have loaded
+- **THEN** the loaded approved thread remains visible, submission is reported unavailable, and no pending comment is inserted
+
+#### Scenario: Comment-read endpoint unavailable
+- **WHEN** the approved-comment read request fails or returns incomplete data
+- **THEN** the comment area reports unavailable/incomplete rather than showing an empty thread or a snapshot; a top-level form may remain available only when the loaded public post is open for comments
+
+#### Scenario: Reply options unavailable
+- **WHEN** approved parent comments could not be loaded
+- **THEN** the form offers no reply targets and cannot submit a reply with an unknown parent
+
+#### Scenario: JavaScript unavailable
+- **WHEN** a reader opens the static app shell without JavaScript
+- **THEN** the shell explains that content and comment interactions require JavaScript and does not claim that a comment snapshot or submission form is available

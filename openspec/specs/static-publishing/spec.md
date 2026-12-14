@@ -7,97 +7,73 @@ Publish complete current WordPress content through GitHub Actions to free static
 ## Requirements
 
 ### Requirement: GitHub-controlled publication triggers
-Source and deployment configuration SHALL reside in GitHub. Production builds SHALL run through GitHub Actions on pushes to main, authenticated WordPress repository dispatches, and manual invocation. Each run SHALL retrieve current public content rather than replay a triggering event's content. Pull requests SHALL not deploy production or create public content previews.
+Source and deployment configuration SHALL reside in GitHub. Application releases SHALL build on pushes to `main` and manual invocation. Pull requests SHALL run checks without production deployment secrets or public content previews. Builds SHALL NOT require WordPress content retrieval, helper-plugin access, writes, or WordPress-triggered dispatch.
 
-#### Scenario: Supported production triggers
-- **WHEN** main changes, WordPress dispatches an eligible publication event, or an operator invokes a rebuild
-- **THEN** GitHub Actions requests a complete production build using current eligible content
+#### Scenario: Main push or manual build
+- **WHEN** `main` changes or an operator requests an application release
+- **THEN** GitHub Actions builds the static application shell and assets without requiring a WordPress content snapshot
 
 #### Scenario: Pull request build
-- **WHEN** a pull request runs build checks
-- **THEN** it receives no production deployment secrets and creates neither a production release nor a public preview
+- **WHEN** a pull request runs checks
+- **THEN** it receives no production deployment credentials and creates neither a production release nor a public preview containing WordPress content
 
-### Requirement: Public-output change notifications
-WordPress SHALL advance the public revision and request publication for transitions into or out of public visibility and changes to public posts/pages, associated Create cards, media, taxonomy, SEO, or visible comments. Draft-only edits, autosaves, and pending comments SHALL not publish private content or independently trigger a public-content rebuild.
-
-#### Scenario: Public removal transition
-- **WHEN** a published post becomes draft, private, trashed, deleted, or password-protected
-- **THEN** WordPress records a newer desired revision and requests a rebuild that excludes the post
-
-#### Scenario: Card-only or moderation change
-- **WHEN** an associated public Create card changes or a comment's public text or approval visibility changes
-- **THEN** the public revision advances and a rebuild is requested without requiring an unrelated post edit
-
-#### Scenario: Scheduled publication
-- **WHEN** a scheduled post actually becomes public
-- **THEN** the public revision advances and publication is requested even when visitor traffic is absent
-
-#### Scenario: Failed notification
-- **WHEN** GitHub cannot accept a dispatch
-- **THEN** the desired revision remains pending and notification is retried until publication is requested or an operator-visible failure requires action
 
 ### Requirement: Clean complete static output
-Every build SHALL create a clean complete snapshot and static release manifest enumerating all public routes and derived outputs. The release SHALL include HTML, required assets, search data, sitemap, RSS, and a real 404 page from that snapshot. Failed source retrieval SHALL not be treated as an empty site or permit partial deployment.
+Every application build SHALL create a clean static shell and required assets without embedding per-post HTML, snapshot data, or content-derived route files. Build success SHALL NOT depend on WordPress availability. Static assets and crawler-facing discovery paths SHALL remain independently reachable.
 
-#### Scenario: Rebuild after removal
-- **WHEN** a post is absent from the current eligible snapshot
-- **THEN** its old HTML, page data, exclusively associated generated assets, and derived discovery entries are absent from the new release manifest and output
+#### Scenario: Build without WordPress
+- **WHEN** WordPress is unavailable during an application build
+- **THEN** the shell and assets still build without a content snapshot or partial content output
 
-#### Scenario: Failed source page
-- **WHEN** any required content page fails to load
-- **THEN** the build fails without publishing partial content or deleting unrelated live routes
+#### Scenario: Runtime content retrieval
+- **WHEN** a reader opens a public content route
+- **THEN** the host serves the shell and the browser retrieves the current public record from WordPress REST
+
+#### Scenario: Discovery and utility assets
+- **WHEN** a crawler or browser requests a static utility asset or configured sitemap/feed path
+- **THEN** the host does not replace that path with the application shell
 
 ### Requirement: Revision checks and serialized releases
-Publication SHALL check the source revision before and after retrieval and again before deployment. Releases SHALL be serialized so an older release cannot finish after a newer release. A superseded snapshot SHALL not be deployed as current; changes during deployment SHALL retain a pending latest revision and ensure a subsequent build.
+Application releases SHALL be serialized so an older code release cannot finish after a newer release. A release SHALL publish only its own validated static app artifact; it SHALL NOT require WordPress source-revision passes or content consistency checks.
 
-#### Scenario: Change during build
-- **WHEN** public content changes after snapshot retrieval but before deployment
-- **THEN** the superseded release is withheld and a build for current content remains requested
+#### Scenario: Concurrent application releases
+- **WHEN** application release workflows overlap or an old workflow is rerun
+- **THEN** they cannot complete out of release order or publish a stale app artifact as the latest code
 
-#### Scenario: Change during deployment
-- **WHEN** a newer public revision appears while a release is being deployed
-- **THEN** the in-progress release cannot acknowledge the newer revision, the newer revision stays pending, and a subsequent serialized build retrieves current content
-
-#### Scenario: Overlapping or replayed workflow
-- **WHEN** production workflows overlap or an old workflow is rerun
-- **THEN** they cannot complete out of release order or replay an obsolete artifact as the latest publication
+#### Scenario: WordPress content changes
+- **WHEN** public WordPress content changes during or after an app build
+- **THEN** the app release remains independent of that change and readers obtain content through runtime REST requests
 
 ### Requirement: Atomic release and honest publication status
-Successful release SHALL activate one complete static version. WordPress and GitHub SHALL expose desired revision, deployed revision, and pending, blocked, or failed outcome without claiming success before release checks pass. Pre-release failures SHALL preserve the last complete site. A failure after upload SHALL disclose uncertain or failed checks rather than falsely claim no change occurred.
+A successful host release SHALL activate one complete static application artifact. Release status SHALL report host/build outcomes without claiming that WordPress content revisions were built, acknowledged, or removed. A pre-release failure SHALL preserve the prior complete app deployment; a post-upload check failure SHALL disclose uncertainty.
 
-#### Scenario: Successful unpublish
-- **WHEN** a removal release activates and its public checks succeed
-- **THEN** the removed URL returns HTTP 404, its derived entries are absent, and the matching revision is acknowledged as deployed
+#### Scenario: Successful app release
+- **WHEN** the static app artifact is deployed and its host checks pass
+- **THEN** the release is reported as successful without claiming a WordPress content revision was published
 
-#### Scenario: Failed removal build
-- **WHEN** an unpublish rebuild fails before release
-- **THEN** the last complete deployment remains live and the removal remains visibly pending or failed rather than reported as complete
+#### Scenario: Failed pre-release build
+- **WHEN** app build or pre-release validation fails
+- **THEN** the prior app deployment remains active and the failed release is reported
 
 #### Scenario: Post-upload check failure
-- **WHEN** upload completes but the public release checks fail
-- **THEN** status records the failed checks without a false successful acknowledgement or a false assertion that the old version necessarily remains active
+- **WHEN** upload completes but public host checks fail
+- **THEN** status records the failed checks without falsely asserting that the prior artifact necessarily remains active
 
-### Requirement: Authenticated minimal automation messages
-WordPress-to-GitHub dispatches and deployment acknowledgements SHALL be authenticated, scoped to the intended repository/site, and contain only necessary revision, event, run, and outcome metadata. Acknowledgements SHALL resist replay and bind success to the expected release identity. Credentials SHALL remain outside browser bundles, public artifacts, dispatch payloads, and logs.
-
-#### Scenario: Forged or stale acknowledgement
-- **WHEN** an unauthenticated, replayed, mismatched, or older callback attempts to acknowledge a deployment
-- **THEN** it cannot mark a pending newer revision as deployed or reduce the recorded deployed revision
-
-#### Scenario: Inspecting public artifacts
-- **WHEN** a reader retrieves generated files or observes a dispatch payload
-- **THEN** neither contains deployment credentials, callback secrets, privileged WordPress data, or draft content
 
 ### Requirement: Free static delivery and portable fallback
-Production SHALL default to Cloudflare Workers Static Assets on the Free plan without required request-time cloud execution. The same complete static artifact SHALL be deployable to Cloudflare Pages Free as an operator-selected fallback, with equivalent routes, real 404s, redirects, caching, removal, and preview restrictions. Fallback SHALL not be automatic failover.
+Production SHALL serve the static application shell and assets without required request-time application execution. Hosts SHALL preserve real static assets and use documented deep-link fallback behavior: an SPA fallback MAY return HTTP 200 for an unknown path, while GitHub Pages custom 404 shells may return HTTP 404. The app SHALL resolve content paths client-side; fallback status SHALL NOT be represented as a reliable content-route 404.
 
-#### Scenario: Default host
-- **WHEN** a reader requests a public recipe on the default host
-- **THEN** complete static HTML is served without invoking a required cloud application runtime or WordPress page rendering
+#### Scenario: Direct content route
+- **WHEN** a reader opens a public WordPress content path directly
+- **THEN** the host serves the application shell and client-side routing resolves the public record
 
-#### Scenario: Operator-selected fallback
-- **WHEN** an operator chooses Pages Free and completes its compatibility checks
-- **THEN** the same content artifact can serve the public site without a content-model rewrite or weaker removal and preview guarantees
+#### Scenario: Unknown route
+- **WHEN** a path has no matching public WordPress record
+- **THEN** the app displays a not-found state and documents the host-specific fallback status
+
+#### Scenario: Static asset and discovery request
+- **WHEN** a reader or crawler requests a real asset or configured discovery file
+- **THEN** the host serves that file rather than the SPA shell
 
 ### Requirement: No automatic paid usage
 Hosting and builds SHALL remain within configured free-tier limits without automatic paid enrollment, paid runners, or paid overage. GitHub execution and storage entitlements SHALL account for repository visibility. Quota exhaustion SHALL block publication visibly instead of silently incurring charges; existing WordPress/media hosting and domain costs remain separate.
@@ -111,19 +87,15 @@ Hosting and builds SHALL remain within configured free-tier limits without autom
 - **THEN** deployment fails visibly without an automatic paid upgrade or automatic provider switch
 
 ### Requirement: No stale-content access paths
-The public deployment SHALL expose no draft previews, public historical version previews, offline HTML cache, or long-lived stale HTML/discovery caching. HTML and non-fingerprinted discovery data SHALL revalidate. Code rollback SHALL rebuild against current public content rather than reactivate an old content artifact. Already downloaded copies and third-party caches are outside the removal guarantee.
+The static app artifact SHALL NOT contain WordPress post bodies, recipes, or comment snapshots. Runtime content SHALL be requested from public WordPress endpoints rather than recovered from old content artifacts or offline HTML caches. Application rollback SHALL NOT republish a content snapshot.
 
-#### Scenario: Historical preview request
-- **WHEN** a reader attempts to access an old deployment through a provider version or preview URL
-- **THEN** that historical content is unavailable publicly rather than bypassing a completed removal
+#### Scenario: Application rollback
+- **WHEN** application code is rolled back after WordPress content changes
+- **THEN** the rollback still fetches current public content and does not restore removed snapshot content
 
-#### Scenario: Code rollback after unpublish
-- **WHEN** an operator rolls back application code after content was unpublished
-- **THEN** the resulting release uses current eligible content and does not restore the unpublished page
-
-#### Scenario: Returning reader after removal
-- **WHEN** a reader revisits a removed route after a successful release
-- **THEN** the active site does not serve a stale service-worker or long-lived HTML-cache copy as the current page
+#### Scenario: Cached application shell
+- **WHEN** a reader loads a cached app shell after WordPress content changes
+- **THEN** the shell does not present embedded old post content as current
 
 ### Requirement: Public identity and CMS migration
 Cutover SHALL preserve the public domain, legitimate legacy routes, public anchors, media paths, and feed access while moving WordPress behind a distinct CMS origin. CMS HTML SHALL be nonindexable without blocking public media indexing. Drafts and administration SHALL require actual access controls, not robots directives. Legacy media mapping SHALL not redirect recipe routes or permit open redirects.
