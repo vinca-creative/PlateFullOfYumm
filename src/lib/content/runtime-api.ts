@@ -6,6 +6,7 @@ import { projectRecipe } from './recipe-projection.ts';
 import type { PublicComment, PublicContentItem, PublicRecipe, PublicSeo, TaxonomyTerm } from './types.ts';
 
 const PAGE_SIZE = 100;
+const RECIPE_PAGE_SIZE = 24;
 const COMMENT_PAGE_SIZE = 50;
 const MAX_PAGES = 1000;
 const CONCURRENCY = 4;
@@ -300,6 +301,48 @@ export class WordPressRuntimeClient {
       }
     });
     return { items: results.filter((item): item is PublicContentItem => item !== null), complete };
+  }
+  async getRecipePage(page: number, categoryId?: number, signal?: AbortSignal) {
+    integer(page, 'recipe page', 1);
+    if (categoryId !== undefined) integer(categoryId, 'recipe category ID', 1);
+    const url = new URL('pfoy/v1/recipes', this.api);
+    url.searchParams.set('page', String(page));
+    url.searchParams.set('per_page', String(RECIPE_PAGE_SIZE));
+    url.searchParams.set('_embed', '1');
+    if (categoryId !== undefined) url.searchParams.set('category', String(categoryId));
+    const response = await this.request(url, signal);
+    if (response.response.status === 404 || response.value === null) throw new Error('Recipe directory endpoint is unavailable');
+    const result = obj(response.value, 'Recipe directory');
+    const resultPage = integer(result.page, 'Recipe directory page', 1);
+    const perPage = integer(result.per_page, 'Recipe directory page size', 1);
+    const totalRecords = integer(result.total_records, 'Recipe directory total records', 0);
+    const totalPages = integer(result.total_pages, 'Recipe directory total pages', 0);
+    if (resultPage !== page || perPage !== RECIPE_PAGE_SIZE || totalPages !== Math.ceil(totalRecords / perPage) || result.complete !== true || !Array.isArray(result.items)) {
+      throw new Error('Recipe directory pagination is invalid or incomplete');
+    }
+    const expected = Math.max(0, Math.min(perPage, totalRecords - (page - 1) * perPage));
+    if (result.items.length !== expected) throw new Error('Recipe directory page is incomplete');
+    const records = result.items;
+    const [projected, categories] = await Promise.all([
+      mapLimit(records, async (record) => {
+        const item = await this.contentItem(record, 'posts', signal);
+        if (item.kind !== 'recipe') throw new Error(`Post ${item.post_id} is not a recipe`);
+        return item;
+      }),
+      this.collectTerms('categories', signal)
+    ]);
+    return {
+      recipes: projected.map((item) => ({
+        ...projectRecipe(item),
+        ingredients: item.recipe?.ingredients.flatMap((group) => group.items.map((ingredient) => ingredient.text)) ?? []
+      })),
+      categories: categories.sort((a, b) => a.name.localeCompare(b.name)),
+      complete: true,
+      page,
+      perPage,
+      totalRecords,
+      totalPages
+    };
   }
   async getRecipeDirectory(signal?: AbortSignal) {
     const records = await this.collect('posts', signal);

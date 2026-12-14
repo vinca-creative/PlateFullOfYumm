@@ -74,3 +74,36 @@ test('abort, request failures, 404 miss and non-JSON responses are distinguished
   const html = await client(async () => new Response('<html></html>', { headers: { 'content-type': 'text/html' } }));
   await assert.rejects(html.getItem('/post/'), /did not return JSON/);
  });
+
+test('bounded recipe directory validates paginated public recipe cards', async () => {
+  const calls = [];
+  const recipePost = post({ id: 25, slug: 'recipe-25', content: '<div id="mv-creation-82">card</div>', embedded: postEmbedded() });
+  const category = { id: 4, name: 'Baking', slug: 'baking', taxonomy: 'category', link: 'https://example.test/category/baking/', description: '' };
+  const fetcher = async input => {
+    const url = new URL(input);
+    calls.push(url);
+    if (url.pathname.endsWith('/pfoy/v1/recipes')) return response({ page: 2, per_page: 24, total_records: 25, total_pages: 2, complete: true, items: [recipePost] });
+    if (url.pathname.endsWith('/creations/82')) return response(card(25));
+    if (url.pathname.endsWith('/wp/v2/categories')) return collection([category], 1);
+    return response([]);
+  };
+  const result = await client(fetcher).getRecipePage(2, 4);
+  assert.equal(result.recipes.length, 1);
+  assert.equal(result.totalRecords, 25);
+  assert.equal(result.totalPages, 2);
+  assert.deepEqual(result.recipes[0].ingredients, ['Flour', 'Sugar', 'Egg']);
+  const request = calls.find(url => url.pathname.endsWith('/pfoy/v1/recipes'));
+  assert.equal(request.searchParams.get('page'), '2');
+  assert.equal(request.searchParams.get('per_page'), '24');
+  assert.equal(request.searchParams.get('category'), '4');
+  assert.equal(request.searchParams.get('_embed'), '1');
+});
+
+test('bounded recipe directory rejects an incomplete response page', async () => {
+  const fetcher = async input => {
+    const url = new URL(input);
+    if (url.pathname.endsWith('/pfoy/v1/recipes')) return response({ page: 1, per_page: 24, total_records: 1, total_pages: 1, complete: true, items: [] });
+    return response([]);
+  };
+  await assert.rejects(client(fetcher).getRecipePage(1), /page is incomplete/);
+});

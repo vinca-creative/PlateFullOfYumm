@@ -24,6 +24,7 @@ final class PFOY_Headless_Content {
 		add_action( 'rest_api_init', array( __CLASS__, 'register_seo_field' ) );
 		add_action( 'rest_api_init', array( __CLASS__, 'register_kind_field' ) );
 		add_action( 'rest_api_init', array( __CLASS__, 'register_comment_routes' ) );
+		add_action( 'rest_api_init', array( __CLASS__, 'register_recipe_routes' ) );
 		add_action( 'rest_api_init', array( __CLASS__, 'register_publication_routes' ) );
 		add_action( 'init', array( __CLASS__, 'initialize_publication' ), 1 );
 		add_filter( 'wp_sitemaps_posts_entry', array( __CLASS__, 'filter_sitemap_entry' ), 10, 3 );
@@ -846,6 +847,107 @@ final class PFOY_Headless_Content {
 	}
 
 	/**
+	 * Register a bounded public directory of posts containing a Create recipe card.
+	 */
+	public static function register_recipe_routes() {
+		register_rest_route( 'pfoy/v1', '/recipes', array(
+			'methods'             => WP_REST_Server::READABLE,
+			'callback'            => array( __CLASS__, 'read_recipes' ),
+			'permission_callback' => '__return_true',
+			'args'                => array(
+				'page' => array(
+					'default'           => 1,
+					'validate_callback' => array( __CLASS__, 'valid_recipe_page' ),
+				),
+				'per_page' => array(
+					'default'           => 24,
+					'validate_callback' => array( __CLASS__, 'valid_recipe_page_size' ),
+				),
+				'category' => array(
+					'validate_callback' => array( __CLASS__, 'valid_recipe_category' ),
+				),
+			),
+		) );
+	}
+
+	public static function valid_recipe_page( $value ) {
+		return is_scalar( $value ) && preg_match( '/^[1-9][0-9]{0,5}$/D', (string) $value );
+	}
+
+	public static function valid_recipe_page_size( $value ) {
+		return is_scalar( $value ) && preg_match( '/^(?:[1-9]|1[0-9]|2[0-4])$/D', (string) $value );
+	}
+
+	public static function valid_recipe_category( $value ) {
+		return is_scalar( $value ) && preg_match( '/^[1-9][0-9]{0,9}$/D', (string) $value );
+	}
+
+	/**
+	 * Return the public WordPress REST representation without arbitrary registered meta.
+	 */
+	public static function read_recipes( $request ) {
+		$page = (int) $request['page'];
+		$per_page = (int) $request['per_page'];
+		$args = array(
+			'post_type'              => 'post',
+			'post_status'            => 'publish',
+			'has_password'           => false,
+			'posts_per_page'         => $per_page,
+			'paged'                  => $page,
+			'orderby'                => 'date',
+			'order'                  => 'DESC',
+			'ignore_sticky_posts'    => true,
+			'no_found_rows'          => false,
+			'update_post_meta_cache' => false,
+			'update_post_term_cache' => true,
+		);
+		if ( isset( $request['category'] ) ) {
+			$args['cat'] = (int) $request['category'];
+		}
+		$marker_where = static function ( $where, $query ) {
+			global $wpdb;
+			if ( ! $query->get( 'pfoy_recipe_marker_query' ) ) {
+				return $where;
+			}
+			$markers = array(
+				'id="mv-creation-',
+				"id='mv-creation-",
+				'class="mv-create-card',
+				"class='mv-create-card",
+				'data-mv-create-id',
+			);
+			$clauses = array();
+			foreach ( $markers as $marker ) {
+				$clauses[] = $wpdb->prepare( "{$wpdb->posts}.post_content LIKE %s", '%' . $wpdb->esc_like( $marker ) . '%' );
+			}
+			return $where . ' AND (' . implode( ' OR ', $clauses ) . ')';
+		};
+		$args['pfoy_recipe_marker_query'] = true;
+		add_filter( 'posts_where', $marker_where, 10, 2 );
+		$query = new WP_Query( $args );
+		remove_filter( 'posts_where', $marker_where, 10 );
+		$controller = new WP_REST_Posts_Controller( 'post' );
+		$items = array();
+		foreach ( $query->posts as $post ) {
+			if ( 'publish' !== $post->post_status || '' !== $post->post_password || 'post' !== $post->post_type ) {
+				continue;
+			}
+			$response = $controller->prepare_item_for_response( $post, $request );
+			$item = $controller->prepare_response_for_collection( $response );
+			unset( $item['meta'] );
+			$items[] = $item;
+		}
+		return rest_ensure_response( array(
+			'page'          => $page,
+			'per_page'      => $per_page,
+			'total_records' => (int) $query->found_posts,
+			'total_pages'   => (int) $query->max_num_pages,
+			'complete'      => true,
+			'items'         => $items,
+		) );
+	}
+
+	/**
 	 * Register only purpose-specific public comment routes; never enable core anonymous comments.
 	 */
 	public static function register_comment_routes() {
@@ -888,18 +990,25 @@ final class PFOY_Headless_Content {
 	}
 
 	public static function comment_cors( $served, $result, $request, $server ) {
-		if ( 0 !== strpos( $request->get_route(), '/pfoy/v1/comments' ) ) {
+		$route = $request->get_route();
+		$is_recipe_route = '/pfoy/v1/recipes' === $route;
+		$is_comment_route = 0 === strpos( $route, '/pfoy/v1/comments' );
+		if ( ! $is_comment_route && ! $is_recipe_route ) {
 			return $served;
 		}
 		header_remove( 'Access-Control-Allow-Origin' );
 		header_remove( 'Access-Control-Allow-Credentials' );
 		header_remove( 'Access-Control-Allow-Methods' );
 		header_remove( 'Access-Control-Allow-Headers' );
-		header( 'Cache-Control: no-store, no-cache, must-revalidate, max-age=0' );
+		if ( $is_recipe_route ) {
+			header( 'Cache-Control: public, max-age=60, s-maxage=300, stale-while-revalidate=60' );
+		} else {
+			header( 'Cache-Control: no-store, no-cache, must-revalidate, max-age=0' );
+		}
 		if ( self::comment_cors_allowed() ) {
 			header( 'Access-Control-Allow-Origin: ' . PFOY_PUBLIC_ORIGIN );
 			header( 'Vary: Origin', false );
-			header( 'Access-Control-Allow-Methods: GET, POST, OPTIONS' );
+			header( 'Access-Control-Allow-Methods: ' . ( $is_recipe_route ? 'GET, OPTIONS' : 'GET, POST, OPTIONS' ) );
 			header( 'Access-Control-Allow-Headers: Content-Type' );
 		}
 		return $served;

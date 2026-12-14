@@ -1,20 +1,69 @@
 Plate Full of Yum Headless Content
 ==================================
 
+What the plugin does
+--------------------
+
+This plugin adds WordPress-side REST features used by the Plate Full of Yum
+frontend. It complements WordPress core and Mediavine Create; it does not
+replace either system.
+
+* Provides a bounded, read-only recipe directory endpoint: up to 24 recipes
+  per page, with optional category filtering.
+* Provides public approved-comment reads and optional guest-comment
+  submission. Submission requires separate Turnstile configuration.
+* Adds public SEO metadata and content-classification fields to core REST
+  responses where configured and supported.
+* Rewrites WordPress Core and Yoast sitemap URLs and RSS item permalinks to
+  the frontend origin, and excludes Yoast noindex posts/pages.
+* Includes optional publication status/acknowledgement hooks. These do not
+  deploy the website unless protected server-side publication settings
+  explicitly enable them.
+
+The recipe route returns only published, password-free standard posts and
+does not expose arbitrary post meta. It cannot create or edit recipes, change
+WordPress settings, or access drafts.
+
 Installation
 ------------
 
-1. Upload the `platefullofyum-headless` directory to `wp-content/plugins/`, or
-   zip that directory and install the ZIP from Plugins > Add New > Upload Plugin.
-2. Activate “Plate Full of Yum Headless Content” only if approved-comment reads,
-   guest-comment submissions, or the optional publication hooks are needed.
-   Installing this plugin is not required to retrieve public content.
-3. The plugin optionally registers `pfoy_content_kind` for editor-side
-   classification metadata. The browser app classifies cardless published
-   posts as articles; linked Create cards identify recipes after validation.
-4. Pages use their WordPress core type and are read from `wp/v2/pages`.
-   Recipe cards are read through `GET /wp-json/mv-create/v1/creations/{id}`;
-   an embedded card must have `type=recipe` and link to the same post.
+Test the update on a staging site first and back up WordPress files/database.
+
+1. Obtain the updated `platefullofyum-headless` folder. Its root must contain
+   `platefullofyum-headless.php`.
+2. To create an uploadable ZIP from the project root, run:
+   `cd wordpress && zip -r platefullofyum-headless.zip platefullofyum-headless`
+3. In WordPress Admin, open Plugins > Add New Plugin > Upload Plugin, select
+   `platefullofyum-headless.zip`, choose Install Now, then Activate. If ZIP
+   upload is unavailable, upload the folder to
+   `wp-content/plugins/platefullofyum-headless/` with SFTP or a file manager,
+   then activate it under Plugins.
+4. Add the exact frontend origin to `wp-config.php` (scheme and host only, no
+   path or trailing slash), for example:
+   `define( 'PFOY_PUBLIC_ORIGIN', 'https://platefullofyum.com' );`
+   Keep this setting server-side.
+5. Allow browser requests from the exact frontend origin on both WordPress
+   REST and Mediavine Create REST. This plugin configures CORS only for its
+   own recipe/comment routes; it cannot configure CORS for the Create API.
+
+The recipe directory requires this plugin to be active. Ordinary public post,
+page, taxonomy, and linked Create detail reads use their existing REST routes.
+Comment features and optional publication hooks are separate; Turnstile and
+publication secrets are not needed for recipe pagination.
+
+Test the route at
+`https://WORDPRESS-DOMAIN/wp-json/pfoy/v1/recipes?page=1&per_page=24`.
+A successful JSON response includes `complete: true`, `items`,
+`total_records`, and `total_pages`. If the frontend reports a CORS error,
+confirm `PFOY_PUBLIC_ORIGIN` exactly matches its origin and check CORS on the
+separate Mediavine Create API.
+
+The plugin optionally registers `pfoy_content_kind` for editor-side
+classification metadata. The browser app classifies cardless published
+posts as articles; linked Create cards identify recipes after validation.
+Pages use their WordPress core type and are read from `wp/v2/pages`.
+Recipe cards are read through `GET /wp-json/mv-create/v1/creations/{id}`;
+an embedded card must have `type=recipe` and link to the same post.
 
 Compatibility and data sources
 ------------------------------
@@ -26,6 +75,36 @@ and Create REST endpoints; no WordPress credentials belong in the frontend.
 Allow browser CORS from the exact public frontend origin on both REST services.
 The app treats ordinary cardless posts as editorial articles; an embedded but
 unavailable, invalid, or mismatched Create card fails closed as a recipe.
+
+Recipe directory pagination
+---------------------------
+
+The plugin registers `GET /wp-json/pfoy/v1/recipes?page={n}&per_page={n}&category={id}`
+for a bounded public recipe directory. `page` is a positive integer (maximum
+999999); `per_page` defaults to 24 and is limited to 1–24; `category` is an
+optional positive WordPress category ID. Invalid arguments are rejected by
+the REST route. Search is deliberately not accepted: browse requests use this
+route while the frontend retains the core posts REST collection for complete
+title, excerpt, ingredient, and category searches.
+
+Only published, password-free `post` records whose content contains a Create
+recipe-card marker (`id="mv-creation-{id}"`, `class="mv-create-card"`, or
+`data-mv-create-id`) are included. Results are ordered by publication date,
+newest first, and category-filtered by WordPress's public category
+relationship. Responses
+contain `page`, `per_page`, `total_records`, `total_pages`, `complete: true`,
+and `items` using the public WordPress posts REST representation required by
+the frontend; arbitrary registered post meta is omitted. This endpoint does
+not expose drafts, private/internal metadata, or other post types.
+
+Browser CORS is granted only when the request origin exactly matches the
+server-side `PFOY_PUBLIC_ORIGIN`. The recipe route allows GET and OPTIONS with
+Content-Type headers, never credentials; successful recipe responses may be
+cached for up to 60 seconds by browsers and 300 seconds by shared caches. It
+does not change CORS behavior for other REST routes. Install and activate the
+plugin as described above to register this endpoint. The browser user agent may use it for bounded
+directory browsing and must continue using its existing complete posts
+collection method for active searches.
 
 The optional `pfoy_seo` field is a read-only projection of Yoast SEO's public
 metadata surface on posts and pages and requires Yoast SEO 14.0 or later. It
